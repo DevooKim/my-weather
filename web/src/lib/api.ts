@@ -1,5 +1,5 @@
 // HTTP API 호출. 계약: docs/api-design-v1.md §2
-import type { NowItem, Place, Region, Timeline } from './types';
+import type { NowItem, Place, Region, Timeline, TransitArrival, TransitStop } from './types';
 
 export class ApiError extends Error {
 	constructor(
@@ -79,6 +79,12 @@ export const api = {
 		get<{ items: NowItem[] }>(
 			'/api/now?' + new URLSearchParams({ places: places.map((p) => `${p.nx},${p.ny}`).join(';') })
 		),
+	stops: (lat: number, lon: number) =>
+		get<{ stops: TransitStop[] }>('/api/transit/stops?' + new URLSearchParams({ lat: String(lat), lon: String(lon) })),
+	searchStops: (cityCode: number, query: string) =>
+		get<{ stops: TransitStop[] }>('/api/transit/stops?' + new URLSearchParams({ cityCode: String(cityCode), number: query })),
+	arrivals: (cityCode: number, nodeId: string) =>
+		get<{ arrivals: TransitArrival[] }>('/api/transit/arrivals?' + new URLSearchParams({ cityCode: String(cityCode), nodeId })),
 
 	// 인증 §2.8
 	me: () => get<{ admin: boolean; role?: 'admin' | 'member'; name?: string; passkeys?: number }>('/api/auth/me'),

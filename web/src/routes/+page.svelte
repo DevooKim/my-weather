@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { app } from '$lib/app.svelte';
 	import { toggleBell } from '$lib/bell';
+	import Commute from '$lib/components/Commute.svelte';
 	import Daily from '$lib/components/Daily.svelte';
 	import DayCompare from '$lib/components/DayCompare.svelte';
 	import DetailPanel from '$lib/components/DetailPanel.svelte';
@@ -12,7 +13,9 @@
 	import Settings from '$lib/components/Settings.svelte';
 	import Motion from '$lib/components/Motion.svelte';
 	import Sheet from '$lib/components/Sheet.svelte';
+	import Subway from '$lib/components/Subway.svelte';
 	import Timeline from '$lib/components/Timeline.svelte';
+	import Transit from '$lib/components/Transit.svelte';
 	import WeatherCanvas from '$lib/components/WeatherCanvas.svelte';
 	import { deg, hm, kst, shortFull, summaryLines } from '$lib/format';
 	import { heroText } from '$lib/hero';
@@ -243,6 +246,15 @@
 					<DayCompare {tl} selected={selIdx} onpick={pickSlot} />
 					<Daily {tl} onpick={pickDay} />
 				{/if}
+				{#if app.place}
+					{#key `${app.place.nx}:${app.place.ny}:${app.place.region ?? ''}`}
+						<Transit lat={tl?.place.lat} lon={tl?.place.lon} />
+					{/key}
+				{:else}
+					<Transit />
+				{/if}
+				<Commute />
+				<Subway />
 			</main>
 		</div>
 	</div>
@@ -266,6 +278,15 @@
 			<DayCompare {tl} selected={selIdx} onpick={pickSlot} />
 			<Daily {tl} onpick={pickDay} />
 		{/if}
+		{#if app.place}
+			{#key `${app.place.nx}:${app.place.ny}:${app.place.region ?? ''}`}
+				<Transit lat={tl?.place.lat} lon={tl?.place.lon} />
+			{/key}
+		{:else}
+			<Transit />
+		{/if}
+		<Commute />
+		<Subway />
 		<p class="foot">기상청 단기예보 조회서비스</p>
 	</div>
 {/if}
