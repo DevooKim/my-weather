@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { api, ApiError } from '$lib/api';
+	import { api, ApiError, gridPlace } from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import { deg, district, shortFull, weatherWord } from '$lib/format';
 	import { samePlace } from '$lib/storage';
@@ -56,16 +56,13 @@
 			async (pos) => {
 				try {
 					const g = await api.grid(pos.coords.latitude, pos.coords.longitude);
-					if (g.outside || g.nx == null || g.ny == null) {
+					const place = gridPlace(g);
+					if (!place) {
 						geo = 'outside';
 						return;
 					}
 					geo = 'idle';
-					onpick(
-						g.region
-							? { name: g.region.name, full: g.region.full, region: g.region.code, nx: g.nx, ny: g.ny }
-							: { name: '현재 위치', nx: g.nx, ny: g.ny }
-					);
+					onpick(place);
 				} catch {
 					geo = 'error';
 				}

@@ -30,6 +30,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"myweather/internal/air"
@@ -480,18 +481,34 @@ func (s *Server) place(r *http.Request) (timeline.Place, error) {
 	return p, nil
 }
 
-// airNow는 장소의 지금 미세먼지다. 측정소를 처음 찾거나 새 자료를 받을 때만 에어코리아를 부르고,
-// 늦어도 타임라인 응답을 오래 붙잡지 않게 3초에서 끊는다.
-func (s *Server) airNow(ctx context.Context, p timeline.Place) *air.Now {
-	if s.o.Air == nil {
-		return nil
+// enrichTimeline은 선택 정보 두 가지를 한 번에 조회한다. 각각의 지연이 합산되지 않게
+// 두 조회에 같은 3초 기한을 적용한다.
+func (s *Server) enrichTimeline(ctx context.Context, tl *timeline.Timeline) {
+	if s.o.Air == nil && s.o.Fog == nil {
+		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	p := tl.Place
+	switch {
+	case s.o.Air == nil:
+		tl.Fog = s.o.Fog.Get(ctx, p.Lat, p.Lon)
+	case s.o.Fog == nil:
+		tl.Air = s.airNow(ctx, p)
+	default:
+		var wg sync.WaitGroup
+		wg.Go(func() { tl.Fog = s.o.Fog.Get(ctx, p.Lat, p.Lon) })
+		tl.Air = s.airNow(ctx, p)
+		wg.Wait()
+	}
+}
+
+// airNow는 장소의 지금 미세먼지다. 측정소를 처음 찾거나 새 자료를 받을 때만 에어코리아를 부른다.
+func (s *Server) airNow(ctx context.Context, p timeline.Place) *air.Now {
 	key := p.Region
 	if key == "" {
 		key = fmt.Sprintf("g%d,%d", p.NX, p.NY)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
 	return s.o.Air.Get(ctx, air.Place{Code: key, Lat: p.Lat, Lon: p.Lon})
 }
 
@@ -593,12 +610,7 @@ func (s *Server) timeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tl := timeline.Build(in)
-	tl.Air = s.airNow(ctx, place)
-	if s.o.Fog != nil {
-		fctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		tl.Fog = s.o.Fog.Get(fctx, place.Lat, place.Lon)
-		cancel()
-	}
+	s.enrichTimeline(ctx, tl)
 	tl.Complete = ens.Complete
 	if !ens.Complete {
 		sec := int(math.Ceil(ens.RetryAfter.Seconds()))

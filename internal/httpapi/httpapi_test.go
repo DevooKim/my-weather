@@ -15,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"myweather/internal/air"
 	"myweather/internal/budget"
 	"myweather/internal/collector"
 	"myweather/internal/config"
+	"myweather/internal/fog"
 	"myweather/internal/grid"
 	"myweather/internal/kma"
 	"myweather/internal/kma/kmatest"
@@ -230,6 +232,45 @@ func TestTimelineCollectedGridAndErrors(t *testing.T) {
 	}
 	if w := e.get("/api/nope", "203.0.113.9"); w.Code != 404 || !strings.Contains(w.Body.String(), "not_found") {
 		t.Fatal("api 404")
+	}
+}
+
+func TestTimelineEnrichmentSharesTimeout(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.col.Ensure(context.Background(), 60, 127); err != nil {
+		t.Fatal(err)
+	}
+	e.col.WaitBackground()
+
+	started := make(chan struct{}, 2)
+	stall := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		<-r.Context().Done()
+	})
+	airUp := httptest.NewServer(stall)
+	defer airUp.Close()
+	fogUp := httptest.NewServer(stall)
+	defer fogUp.Close()
+	log := slog.New(slog.NewTextHandler(e.logs, nil))
+	e.h = New(Options{
+		DB: e.db, Regions: regions, Log: log, Now: func() time.Time { return e.now },
+		Air: air.New(airUp.URL, "test", log),
+		Fog: fog.New(fogUp.URL, "test", log),
+	}).Handler()
+
+	start := time.Now()
+	w := e.get("/api/timeline?nx=60&ny=127", "203.0.113.9")
+	elapsed := time.Since(start)
+	t.Logf("timeline with two stalled enrichments: %v", elapsed.Round(time.Millisecond))
+	if w.Code != http.StatusOK || len(started) != 2 {
+		t.Fatalf("status %d, upstream requests %d", w.Code, len(started))
+	}
+	m := decode(t, w)
+	if m["complete"] != true || m["air"] != nil || m["fog"] != nil {
+		t.Fatalf("complete=%v, air=%v, fog=%v", m["complete"], m["air"], m["fog"])
+	}
+	if elapsed >= 4500*time.Millisecond {
+		t.Fatalf("optional lookups exceeded a single 3s timeout by too much: %v", elapsed)
 	}
 }
 

@@ -1,6 +1,6 @@
 // 앱 상태 (Svelte 5 runes). 장소·타임라인·즐겨찾기·관리자 상태.
 import type { Scene } from './scene';
-import { api, ApiError, favToPlace, type FavList } from './api';
+import { api, ApiError, favToPlace, gridPlace, type FavList } from './api';
 import { placeKey, samePlace, store } from './storage';
 import type { NowItem, Place, Timeline } from './types';
 
@@ -42,17 +42,22 @@ class AppState {
 	#toastTimer: ReturnType<typeof setTimeout> | null = null;
 	#seq = 0;
 	#lastFetch = 0;
+	#selectionSeq = 0;
 
 	init() {
 		this.favs = store.favs();
 		this.recent = store.recent();
+		const shared = placeFromUrl();
 		const last = store.last();
-		const first = placeFromUrl() ?? last ?? this.favs[0] ?? null;
+		const first = shared ?? last ?? this.favs[0] ?? null;
 		if (first) this.select(first, { remember: false });
 		else {
 			this.sheetOpen = true;
 			this.sheetForced = true;
 		}
+		// Keep the saved location visible while permission state is checked. Never
+		// request permission here: only use a grant the browser already knows about.
+		if (!shared && !new URLSearchParams(location.search).has('fav')) this.#restoreGrantedLocation();
 		this.refreshNow();
 		this.checkAuth();
 		document.addEventListener('visibilitychange', () => {
@@ -61,6 +66,35 @@ class AppState {
 		setInterval(() => {
 			if (document.visibilityState === 'visible' && Date.now() - this.#lastFetch > 5 * 60_000) this.reload();
 		}, 60_000);
+	}
+
+	async #restoreGrantedLocation() {
+		const selectionSeq = this.#selectionSeq;
+		const forcedSheet = this.sheetForced;
+		const stillInitial = () => this.#selectionSeq === selectionSeq;
+		try {
+			if (!navigator.permissions || !('geolocation' in navigator)) return;
+			const permission = await navigator.permissions.query({ name: 'geolocation' });
+			if (permission.state !== 'granted' || !stillInitial()) return;
+			navigator.geolocation.getCurrentPosition(
+				async (pos) => {
+					if (!stillInitial()) return;
+					try {
+						const g = await api.grid(pos.coords.latitude, pos.coords.longitude);
+						const place = gridPlace(g);
+						if (!stillInitial() || !place) return;
+						this.select(place);
+						if (forcedSheet) this.sheetOpen = false;
+					} catch {
+						// The already-restored location remains the usable fallback.
+					}
+				},
+				() => {},
+				{ enableHighAccuracy: false, timeout: 10000, maximumAge: 5 * 60_000 }
+			);
+		} catch {
+			// Permission APIs may be unavailable; retain the restored location.
+		}
 	}
 
 	showToast(msg: string) {
@@ -72,6 +106,7 @@ class AppState {
 	// ── 장소·타임라인 ─────────────────────────────
 
 	select(p: Place, opt: { remember?: boolean } = {}) {
+		this.#selectionSeq++;
 		const changed = !samePlace(this.place, p);
 		this.place = p;
 		this.sheetForced = false;

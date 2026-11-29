@@ -132,6 +132,19 @@ export const api = {
 	settingsInfo: () => get<any>('/api/settings/info')
 };
 
+/** Maps a successful coordinate lookup to the selected place; null means outside the forecast grid. */
+export function gridPlace(g: {
+	nx: number | null;
+	ny: number | null;
+	outside: boolean;
+	region: { code: string; name: string; full: string } | null;
+}): Place | null {
+	if (g.outside || g.nx == null || g.ny == null) return null;
+	return g.region
+		? { name: g.region.name, full: g.region.full, region: g.region.code, nx: g.nx, ny: g.ny }
+		: { name: '현재 위치', nx: g.nx, ny: g.ny };
+}
+
 export interface ServerFav {
 	id: number;
 	name: string;

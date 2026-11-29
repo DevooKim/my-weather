@@ -266,6 +266,9 @@
 				<span>데이터: {info?.data_source ?? '기상청 단기예보 조회서비스 (공공데이터포털)'}</span>
 				{#if lastLine}<span>마지막 수집: {lastLine}</span>{/if}
 			</div>
+			<a class="card item" href="https://www.weather.go.kr/w/index.do" target="_blank" rel="noopener noreferrer">
+				<span class="grow">기상청</span><span class="chev" aria-hidden="true">›</span>
+			</a>
 		</section>
 	</div>
 </div>
@@ -407,6 +410,7 @@
 		font-size: 15px;
 		color: var(--text);
 		text-align: left;
+		text-decoration: none;
 		box-sizing: border-box;
 	}
 	.item:last-child {
