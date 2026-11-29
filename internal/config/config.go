@@ -31,7 +31,6 @@ type Config struct {
 	StartupBackfill int    // MYWEATHER_OBS_BACKFILL_MAX: 시작할 때 격자당 실황 백필 최대 시각 수
 	EnvFile         string // MYWEATHER_ENV_FILE: 키를 환경변수로 주지 않았을 때 읽을 파일
 	keyFromEnv      string // KMA_SERVICE_KEY
-	TAGOServiceKey  string // TAGO_SERVICE_KEY: 별도로 신청한 data.go.kr 인코딩 인증키
 
 	TrustedIPHeader  string         // TRUSTED_IP_HEADER: 믿는 프록시에서 왔을 때만 보는 클라이언트 IP 헤더. "none"이면 쓰지 않음
 	TrustedProxies   []netip.Prefix // MYWEATHER_TRUSTED_PROXIES: 쉼표로 구분한 CIDR (기본 127.0.0.0/8,::1/128)
@@ -75,7 +74,6 @@ func Load(getenv func(string) string) (Config, error) {
 		KMABaseURL: get("MYWEATHER_KMA_BASE_URL", kma.DefaultBaseURL),
 		EnvFile:    get("MYWEATHER_ENV_FILE", ".env"),
 		keyFromEnv: strings.TrimSpace(getenv("KMA_SERVICE_KEY")),
-		TAGOServiceKey: strings.TrimSpace(getenv("TAGO_SERVICE_KEY")),
 	}
 	var err error
 	if c.Grids, err = ParseGrids(get("MYWEATHER_GRIDS", DefaultGrids)); err != nil {

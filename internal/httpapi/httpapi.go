@@ -61,9 +61,6 @@ type Options struct {
 	Now       func() time.Time // nil이면 kst.Now
 	Log       *slog.Logger
 
-	TransitKey     string
-	TransitBaseURL string // 테스트에서 TAGO 주소 대체
-	CommuteBaseURL string // 테스트에서 ODsay 주소 대체
 	Air   *air.Client  // nil이면 타임라인에 미세먼지(air)를 넣지 않는다
 	Fog   *fog.Client  // nil이면 타임라인에 안개(fog)를 넣지 않는다
 	Auth  *auth.Auth   // nil이면 인증·관리자 API는 503
@@ -142,10 +139,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/regions", s.limited(s.limLookup, s.search))
 	mux.HandleFunc("GET /api/grid", s.limited(s.limLookup, s.gridLookup))
 	mux.HandleFunc("GET /api/now", s.limited(s.limLookup, s.nowBatch))
-	mux.HandleFunc("GET /api/transit/stops", s.limited(s.limLookup, s.transitStops))
-	mux.HandleFunc("GET /api/transit/arrivals", s.limited(s.limLookup, s.transitArrivals))
-	mux.HandleFunc("GET /api/transit/subway", s.limited(s.limOther, s.subwayArrivals))
-	mux.HandleFunc("GET /api/commute", s.limited(s.limOther, s.commute))
 
 	// 인증 (§2.8)
 	mux.HandleFunc("POST /api/auth/register/options", s.limited(s.limReg, s.registerOptions))

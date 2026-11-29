@@ -135,19 +135,6 @@ export interface Place {
 	alerts?: { soon: boolean; eve: boolean };
 }
 
-export interface TransitStop {
-	id: string;
-	cityCode: number;
-	name: string;
-	number: string;
-}
-
-export interface TransitArrival {
-	route: string;
-	seconds: number;
-	remainingStops: number;
-}
-
 export interface NowItem {
 	nx: number;
 	ny: number;

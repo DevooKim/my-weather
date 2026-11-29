@@ -71,7 +71,6 @@ environment:
   MYWEATHER_ONDEMAND_BACKFILL_MAX  on-demand ncst backfill hours for non-collected grids, 0-23 (default 23)
   MYWEATHER_ONDEMAND_PAST_MAX      on-demand past vilage bases for non-collected grids, 0-3 (default 3)
   KMA_SERVICE_KEY             data.go.kr serviceKey, encoded (default: api_key in MYWEATHER_ENV_FILE)
-  TAGO_SERVICE_KEY            encoded data.go.kr key with TAGO stop and arrival services enabled (unset: bus API returns 503)
   MYWEATHER_ENV_FILE          file to read api_key from when KMA_SERVICE_KEY is unset (default .env)
   MYWEATHER_KMA_BASE_URL      KMA endpoint (default apis.data.go.kr)
   KMA_DAILY_LIMIT             daily calls per operation (default 10000)
@@ -254,7 +253,6 @@ func runServe(ctx context.Context, log *slog.Logger, args []string) error {
 	hopt := httpapi.Options{
 		DB: db, DBPath: cfg.DBPath, Collector: c, Budget: b, Regions: regions, Version: version, Log: log,
 		Air: air.New("", key, log),
-		TransitKey: cfg.TAGOServiceKey,
 		Fog: fog.New("", cfg.LoadAPIHubKey(), log),
 		IP:  &ratelimit.ClientIP{TrustHeader: cfg.TrustedIPHeader, Trusted: cfg.TrustedProxies, Log: log},
 	}
