@@ -35,8 +35,8 @@ const (
 	SessionRefresh  = 24 * time.Hour
 	DefaultTokenTTL = 10 * time.Minute
 	MaxTokenTTL     = 24 * time.Hour
-	maxPending    = 256
-	RPDisplayName = "my-weather"
+	maxPending      = 256
+	RPDisplayName   = "my-weather"
 )
 
 // 오류
