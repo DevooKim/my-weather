@@ -547,6 +547,14 @@ func (a *Auth) Cleanup(ctx context.Context) {
 	if s+t > 0 {
 		a.log.Info("auth: cleanup", "sessions", s, "tokens", t)
 	}
+	g, c, err := a.db.CleanupOAuth(ctx, a.now())
+	if err != nil {
+		a.log.Error("auth: oauth cleanup", "err", err)
+		return
+	}
+	if g+c > 0 {
+		a.log.Info("auth: oauth cleanup", "grants", g, "clients", c)
+	}
 }
 
 // RunCleanup은 매일 04:30(KST)에 Cleanup을 돌린다. 시작할 때도 한 번 돌린다.

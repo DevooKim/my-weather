@@ -58,7 +58,7 @@ func TestMigrateIdempotentAndPragmas(t *testing.T) {
 	}
 	rows.Close()
 	want := []string{"alert_event", "alert_pref", "app_user", "enroll_token", "favorite", "fcst_value", "fcst_version", "grid_seen",
-		"kma_call", "meta", "obs_value", "passkey", "push_sub", "session"}
+		"kma_call", "meta", "oauth_client", "oauth_grant", "obs_value", "passkey", "push_sub", "session"}
 	if len(names) != len(want) {
 		t.Fatalf("tables=%v", names)
 	}

@@ -38,7 +38,7 @@ cmd/myweather/     실행 파일 (migrate, serve, enroll-token, vapid-keygen, ba
 internal/
   collector/       기상청 정기 수집 + 처음 보는 격자 즉시 조회
   timeline/        칸 나누기, 출처 고르기, 3시간 집계, 체감온도, 요약, 일별
-  httpapi/         공개 API, 즐겨찾기·설정 API, 레이트 리밋
+  httpapi/         공개 API, 즐겨찾기·설정 API, MCP 서버, 레이트 리밋
   auth/ push/      패스키(WebAuthn), 웹 푸시(VAPID)
   air/ fog/        미세먼지, 안개
   grid/            행정동 → 기상청 격자 표, 검색
@@ -108,6 +108,24 @@ done
 ```
 
 Go 요청 로그의 `ms`도 길면 앱에서 오래 걸린 것입니다. 처음 보는 격자는 기상청 자료를 받아야 할 수 있으며, 미세먼지와 안개는 동시에 조회해 최대 3초까지만 기다립니다. Go 로그는 짧지만 외부에서만 TTFB가 길면 프록시·Funnel 경로를, TTFB가 짧은데 화면이 늦으면 브라우저의 네트워크 기록에서 정적 파일 다운로드와 타임라인 요청을 확인합니다. 첫 화면을 그릴 때 SUIT 글꼴은 미리 내려받지 않고, 스타일이 글꼴을 요청할 때까지 시스템 글꼴로 표시합니다.
+
+### MCP로 쓰기
+
+서버가 `/mcp`에서 MCP 서버(Streamable HTTP)도 함께 엽니다. Claude 같은 AI 클라이언트에 주소를 등록하면 날씨를 물어볼 수 있습니다. 도구는 읽기만 합니다.
+
+| 도구 | 하는 일 |
+|---|---|
+| `search_places` | 행정구역 이름으로 장소 찾기 |
+| `get_weather` | 한 장소의 지금 날씨, 시간별 예보, 일별 요약, 미세먼지·안개. 장소는 이름·행정구역 코드·위경도 중 하나 |
+| `list_favorites` | 로그인한 사용자의 즐겨찾기 장소 |
+
+```bash
+claude mcp add --transport http my-weather https://weather.example.com/mcp   # Claude Code
+```
+
+claude.ai에서는 설정 → 커넥터 → 커스텀 커넥터에 같은 주소를 넣습니다(외부에서 닿는 HTTPS 주소여야 합니다).
+
+`/mcp`는 OAuth 토큰이 있어야 합니다. 클라이언트를 등록하면 브라우저에 동의 화면이 열리고, 패스키로 로그인해 허용하면 연결됩니다. 그래서 로그인 설정(`MYWEATHER_RP_ID`)이 켜져 있어야 하고, 패스키를 등록한 사용자만 쓸 수 있습니다. 연결한 앱은 앱 메뉴의 "연결된 앱"에서 끊습니다. 로그인 설정이 없는 개발 서버에서는 서버 안(loopback)에서 온 요청만 토큰 없이 받습니다.
 
 ### 테스트
 

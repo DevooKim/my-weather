@@ -17,6 +17,7 @@
 	let issued = $state<{ token: string; role: string; expires_at: string } | null>(null);
 	let issuing = $state(false);
 	let theme = $state<ThemePref>('system');
+	let grants = $state<{ id: number; name: string; created_at: string; last_used_at: string | null }[]>([]);
 
 	function pickTheme(p: ThemePref) {
 		theme = p;
@@ -32,6 +33,7 @@
 			} catch (e) {
 				alertsErr = e instanceof ApiError ? e.message : '알림 설정을 불러오지 못했어요.';
 			}
+			api.oauthGrants().then((r) => (grants = r.items)).catch(() => (grants = []));
 		}
 	}
 	onMount(() => {
@@ -94,6 +96,17 @@
 			app.showToast(e instanceof Error ? e.message : '코드를 만들지 못했어요.');
 		} finally {
 			issuing = false;
+		}
+	}
+
+	async function revoke(id: number, name: string) {
+		if (!confirm(`${name} 연결을 끊을까요?`)) return;
+		try {
+			await api.oauthRevoke(id);
+			grants = grants.filter((g) => g.id !== id);
+			app.showToast('연결을 끊었어요.');
+		} catch (e) {
+			app.showToast(e instanceof Error ? e.message : '연결을 끊지 못했어요.');
 		}
 	}
 
@@ -238,6 +251,19 @@
 					</div>
 				{/if}
 			</section>
+			{#if grants.length}
+				<section>
+					<h2>연결된 앱</h2>
+					<div class="card">
+						{#each grants as g (g.id)}
+							<div class="item">
+								<span class="grow gname">{g.name}<small>{md(g.created_at)} 연결 · {md(g.last_used_at)} 사용</small></span>
+								<button type="button" class="pill" onclick={() => revoke(g.id, g.name)}>끊기</button>
+							</div>
+						{/each}
+					</div>
+				</section>
+			{/if}
 		{/if}
 		<section>
 			<h2>보기</h2>
@@ -457,6 +483,22 @@
 	}
 	.danger {
 		color: var(--danger-text);
+	}
+	.gname {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+		padding: 8px 0;
+		overflow-wrap: anywhere;
+	}
+	.gname small {
+		font-size: 12px;
+		color: var(--text-3);
+	}
+	.item .pill {
+		flex-shrink: 0;
+		align-self: center;
 	}
 	.enroll {
 		display: flex;

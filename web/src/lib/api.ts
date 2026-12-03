@@ -129,7 +129,18 @@ export const api = {
 		),
 
 	// 설정 화면 정보 (backend 3단계에서 추가. 형식이 정해지기 전이라 느슨하게 읽는다)
-	settingsInfo: () => get<any>('/api/settings/info')
+	settingsInfo: () => get<any>('/api/settings/info'),
+
+	// MCP 연결 (OAuth 동의 화면, 연결된 앱)
+	oauthInfo: (query: string) =>
+		get<{ client_name: string; redirect_host: string; signed_in: boolean }>('/api/oauth/authorize?' + query),
+	oauthDecide: (body: Record<string, string | boolean>) =>
+		call<{ redirect: string }>('POST', '/api/oauth/authorize', body),
+	oauthGrants: () =>
+		get<{ items: { id: number; name: string; created_at: string; last_used_at: string | null }[] }>(
+			'/api/oauth/grants'
+		),
+	oauthRevoke: (id: number) => call<void>('DELETE', `/api/oauth/grants/${id}`)
 };
 
 /** Maps a successful coordinate lookup to the selected place; null means outside the forecast grid. */

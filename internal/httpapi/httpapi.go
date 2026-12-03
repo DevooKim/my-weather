@@ -11,6 +11,8 @@
 //	/api/alerts/settings  알림 설정 (§2.6, 관리자)
 //	/api/push/*           Web Push 구독·시험 (§2.7)
 //	GET /api/settings/info 설정 화면 정보 (공개 부분 + 관리자 부분)
+//	POST /mcp             MCP 서버 (Streamable HTTP, 상태 없음). OAuth 토큰 필요 (mcp.go)
+//	/oauth/*, /.well-known/oauth-*, /api/oauth/*  MCP용 OAuth 인가 서버 (oauth.go)
 //	그 밖의 /api/*는 JSON 404, /api/ 밖은 internal/webui (SPA)
 //
 // 상태를 바꾸는 /api/ 요청(POST·PUT·PATCH·DELETE)은 Origin이 MYWEATHER_ORIGIN과 같아야 한다(없거나 다르면 403).
@@ -77,11 +79,16 @@ type Server struct {
 
 	limTimeline *ratelimit.Limiter // GET /api/timeline: 분당 60, 순간 20
 	limLookup   *ratelimit.Limiter // /api/search, /api/grid: 분당 120
+	limMCP      *ratelimit.Limiter // /mcp: 분당 120 (도구 호출 한 번에 요청이 여러 개)
 	limOther    *ratelimit.Limiter // 그 외 /api/*: 분당 120
 	limNewHour  *ratelimit.Limiter // KMA를 부르게 되는 새 격자: 시간당 10
 	limNewDay   *ratelimit.Limiter // 하루 30
 	limReg      *ratelimit.Limiter // 패스키 등록: 분당 5
 	limLogin    *ratelimit.Limiter // 로그인: 분당 10
+	limOAuthReg *ratelimit.Limiter // OAuth 클라이언트 등록: 분당 5
+	limOAuthTok *ratelimit.Limiter // OAuth 토큰: 분당 30
+
+	codes oauthCodes // 대기 중인 OAuth 인가 코드
 }
 
 // New는 서버를 만든다.
@@ -108,11 +115,14 @@ func New(o Options) *Server {
 		o: o, log: o.Log, started: o.Now(),
 		limTimeline: ratelimit.New(60, time.Minute, 20, nil),
 		limLookup:   ratelimit.New(120, time.Minute, 120, nil),
+		limMCP:      ratelimit.New(120, time.Minute, 60, nil),
 		limOther:    ratelimit.New(120, time.Minute, 120, nil),
 		limNewHour:  ratelimit.New(10, time.Hour, 10, nil),
 		limNewDay:   ratelimit.New(30, 24*time.Hour, 30, nil),
 		limReg:      ratelimit.New(5, time.Minute, 5, nil),
 		limLogin:    ratelimit.New(10, time.Minute, 10, nil),
+		limOAuthReg: ratelimit.New(5, time.Minute, 5, nil),
+		limOAuthTok: ratelimit.New(30, time.Minute, 30, nil),
 	}
 }
 
@@ -171,6 +181,22 @@ func (s *Server) Handler() http.Handler {
 
 	// 설정 화면
 	mux.HandleFunc("GET /api/settings/info", s.limited(s.limOther, s.settingsInfo))
+
+	// MCP (mcp.go)와 그 토큰을 주는 OAuth (oauth.go)
+	mux.HandleFunc("/mcp", s.limited(s.limMCP, s.mcp))
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.limited(s.limOther, s.oauthOn(s.oauthResourceMeta)))
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", s.limited(s.limOther, s.oauthOn(s.oauthResourceMeta)))
+	mux.HandleFunc("GET /.well-known/oauth-authorization-server", s.limited(s.limOther, s.oauthOn(s.oauthServerMeta)))
+	mux.HandleFunc("/.well-known/", s.limited(s.limOther, func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, http.StatusNotFound, "not_found", "없는 주소예요.", 0) // SPA로 넘기지 않는다(클라이언트가 JSON을 기대)
+	}))
+	mux.HandleFunc("POST /oauth/register", s.limited(s.limOAuthReg, s.oauthOn(s.oauthRegister)))
+	mux.HandleFunc("POST /oauth/token", s.limited(s.limOAuthTok, s.oauthOn(s.oauthToken)))
+	mux.HandleFunc("GET /oauth/authorize", s.limited(s.limOther, s.oauthAuthorizePage))
+	mux.HandleFunc("GET /api/oauth/authorize", s.limited(s.limOther, s.oauthOn(s.oauthAuthorizeInfo)))
+	mux.HandleFunc("POST /api/oauth/authorize", s.limited(s.limOther, s.signedIn(s.oauthAuthorizeDecide)))
+	mux.HandleFunc("GET /api/oauth/grants", s.limited(s.limOther, s.signedIn(s.oauthGrants)))
+	mux.HandleFunc("DELETE /api/oauth/grants/{id}", s.limited(s.limOther, s.signedIn(s.oauthGrantDelete)))
 
 	mux.HandleFunc("/api/", s.limited(s.limOther, func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not_found", "없는 API예요.", 0)
@@ -466,6 +492,11 @@ func (s *Server) place(r *http.Request) (timeline.Place, error) {
 			return timeline.Place{}, errors.New("region이 이 격자에 있지 않아요.")
 		}
 	}
+	return s.placeFor(nx, ny, reg), nil
+}
+
+// placeFor는 격자와 (있으면) 행정구역으로 장소를 만든다. reg가 nil이면 격자의 대표 지역을 쓴다.
+func (s *Server) placeFor(nx, ny int, reg *grid.Region) timeline.Place {
 	if reg == nil {
 		reg = s.o.Regions.ForGrid(nx, ny)
 	}
@@ -478,7 +509,7 @@ func (s *Server) place(r *http.Request) (timeline.Place, error) {
 		}
 	}
 	p.Lat, p.Lon = math.Round(p.Lat*1e4)/1e4, math.Round(p.Lon*1e4)/1e4
-	return p, nil
+	return p
 }
 
 // enrichTimeline은 선택 정보 두 가지를 한 번에 조회한다. 각각의 지연이 합산되지 않게
@@ -552,6 +583,72 @@ func (s *Server) favPlace(w http.ResponseWriter, r *http.Request) (timeline.Plac
 	return p, true
 }
 
+// apiErr는 핸들러 밖(타임라인 조립, MCP 도구)에서 돌려주는 오류다.
+type apiErr struct {
+	status int
+	code   string
+	msg    string
+	retry  time.Duration
+}
+
+func (s *Server) internalErr(what string, err error) *apiErr {
+	s.log.Error(what, "err", err)
+	return &apiErr{status: http.StatusInternalServerError, code: "internal", msg: "서버 오류가 났어요."}
+}
+
+// loadTimeline은 장소의 타임라인을 만든다(HTTP와 MCP가 같이 쓴다). 수집 대상이 아닌 격자는
+// 즉시 조회하고, 처음 보는 격자는 key(클라이언트 IP 묶음)별 한도를 적용한다.
+func (s *Server) loadTimeline(ctx context.Context, place timeline.Place, key string) (*timeline.Timeline, collector.Ensured, *apiErr) {
+	ens := collector.Ensured{Complete: true}
+	if c := s.o.Collector; c != nil && !c.IsCollected(place.NX, place.NY) {
+		isNew, err := c.IsNewGrid(ctx, place.NX, place.NY)
+		if err != nil {
+			return nil, ens, s.internalErr("timeline: grid_seen", err)
+		}
+		if isNew && key != ratelimit.KeyLocal {
+			cost := 1
+			if s.o.Budget != nil && !s.o.Budget.Allows(string(kma.OpVilage), budget.OnDemand3) {
+				cost = 2 // 예산 tight 이상: 새 격자 IP 한도 절반 (§6.3)
+			}
+			if ok, wait := ratelimit.AllowAll(key, cost, s.limNewHour, s.limNewDay); !ok {
+				return nil, ens, &apiErr{http.StatusTooManyRequests, "rate_limited", "새 장소 조회가 너무 많아요. 잠시 뒤 다시 시도해 주세요.", wait}
+			}
+		}
+		if ens, err = c.Ensure(ctx, place.NX, place.NY); err != nil {
+			if ctx.Err() != nil {
+				return nil, ens, &apiErr{status: http.StatusServiceUnavailable, code: "canceled", msg: "요청이 취소됐어요."}
+			}
+			return nil, ens, s.internalErr("timeline: ensure", err)
+		}
+	}
+	in, err := timeline.Load(ctx, s.o.DB, place, s.o.Now())
+	if err != nil {
+		return nil, ens, s.internalErr("timeline: load", err)
+	}
+	if len(in.Vilage) == 0 {
+		// 쓸 단기예보가 하나도 없음: 예산 차단이면 오래, 아직 받는 중이면 짧게 다시 시도
+		retry := time.Minute
+		if !ens.Complete && ens.RetryAfter > 0 {
+			retry = ens.RetryAfter
+		} else if c := s.o.Collector; c != nil && c.IsCollected(place.NX, place.NY) {
+			retry = 10 * time.Second // 방금 즐겨찾기에 넣은 격자: 수집 루프가 곧 받는다(KMA 호출 없이 DB만 다시 읽음)
+		}
+		return nil, ens, &apiErr{http.StatusServiceUnavailable, "upstream_unavailable", "기상청 자료를 아직 받지 못했어요. 잠시 뒤 다시 시도해 주세요.", retry}
+	}
+	tl := timeline.Build(in)
+	s.enrichTimeline(ctx, tl)
+	tl.Complete = ens.Complete
+	if !ens.Complete {
+		sec := int(math.Ceil(ens.RetryAfter.Seconds()))
+		tl.RetryAfterS = &sec
+		tl.Warnings = append(tl.Warnings, "obs_backfill_pending")
+	}
+	if ens.Degraded {
+		tl.Warnings = append(tl.Warnings, "budget_degraded")
+	}
+	return tl, ens, nil
+}
+
 func (s *Server) timeline(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var place timeline.Place
@@ -568,57 +665,12 @@ func (s *Server) timeline(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	ens := collector.Ensured{Complete: true}
-	if c := s.o.Collector; c != nil && !c.IsCollected(place.NX, place.NY) {
-		isNew, err := c.IsNewGrid(ctx, place.NX, place.NY)
-		if err != nil {
-			s.internal(w, "timeline: grid_seen", err)
-			return
+	tl, ens, ae := s.loadTimeline(ctx, place, info(r).key)
+	if ae != nil {
+		if ctx.Err() == nil {
+			writeErr(w, ae.status, ae.code, ae.msg, ae.retry)
 		}
-		if k := info(r).key; isNew && k != ratelimit.KeyLocal {
-			cost := 1
-			if s.o.Budget != nil && !s.o.Budget.Allows(string(kma.OpVilage), budget.OnDemand3) {
-				cost = 2 // 예산 tight 이상: 새 격자 IP 한도 절반 (§6.3)
-			}
-			if ok, wait := ratelimit.AllowAll(k, cost, s.limNewHour, s.limNewDay); !ok {
-				writeErr(w, http.StatusTooManyRequests, "rate_limited", "새 장소 조회가 너무 많아요. 잠시 뒤 다시 시도해 주세요.", wait)
-				return
-			}
-		}
-		if ens, err = c.Ensure(ctx, place.NX, place.NY); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			s.internal(w, "timeline: ensure", err)
-			return
-		}
-	}
-	in, err := timeline.Load(ctx, s.o.DB, place, s.o.Now())
-	if err != nil {
-		s.internal(w, "timeline: load", err)
 		return
-	}
-	if len(in.Vilage) == 0 {
-		// 쓸 단기예보가 하나도 없음: 예산 차단이면 오래, 아직 받는 중이면 짧게 다시 시도
-		retry := time.Minute
-		if !ens.Complete && ens.RetryAfter > 0 {
-			retry = ens.RetryAfter
-		} else if c := s.o.Collector; c != nil && c.IsCollected(place.NX, place.NY) {
-			retry = 10 * time.Second // 방금 즐겨찾기에 넣은 격자: 수집 루프가 곧 받는다(KMA 호출 없이 DB만 다시 읽음)
-		}
-		writeErr(w, http.StatusServiceUnavailable, "upstream_unavailable", "기상청 자료를 아직 받지 못했어요. 잠시 뒤 다시 시도해 주세요.", retry)
-		return
-	}
-	tl := timeline.Build(in)
-	s.enrichTimeline(ctx, tl)
-	tl.Complete = ens.Complete
-	if !ens.Complete {
-		sec := int(math.Ceil(ens.RetryAfter.Seconds()))
-		tl.RetryAfterS = &sec
-		tl.Warnings = append(tl.Warnings, "obs_backfill_pending")
-	}
-	if ens.Degraded {
-		tl.Warnings = append(tl.Warnings, "budget_degraded")
 	}
 
 	// ETag·data_version: now를 뺀 응답 내용의 해시. 뒤에서 채운 과거 실황도 반영된다.
