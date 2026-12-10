@@ -145,8 +145,9 @@ export interface NowItem {
 	pending?: boolean;
 }
 
-export interface Region {
-	code: string;
+export interface SearchResult {
+	code?: string;
+	place_id?: string;
 	name: string;
 	full: string;
 	nx: number;

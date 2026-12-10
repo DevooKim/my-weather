@@ -4,7 +4,7 @@
 //	GET /api/health       운영 상태. 상세는 서버 안(loopback, 전달 헤더 없음) 또는 관리자 세션에만, 그 밖에는 {"ok":true}
 //	GET /api/timeline     타임라인 (§3). 수집 대상이 아닌 격자는 즉시 조회(§5.6). ?fav=id는 관리자만
 //	GET /api/now          지금 날씨 묶음 (§2.2, KMA를 부르지 않음)
-//	GET /api/search       지역 검색 (§2.3, /api/regions도 같은 처리)
+//	GET /api/search       행정구역·장소 검색 (/api/regions는 행정구역만)
 //	GET /api/grid         위경도 → 격자 (§2.4)
 //	/api/auth/*           패스키 등록·로그인·로그아웃·상태·패스키 관리 (§2.8, admin.go)
 //	/api/favorites*       즐겨찾기 (§2.5, 관리자)
@@ -53,15 +53,16 @@ import (
 
 // Options는 서버 의존성이다.
 type Options struct {
-	DB        *store.DB
-	DBPath    string // WAL 크기 보고용 (비워도 됨)
-	Collector *collector.Collector
-	Budget    *budget.Budget
-	Regions   *grid.Table
-	Version   string
-	IP        *ratelimit.ClientIP
-	Now       func() time.Time // nil이면 kst.Now
-	Log       *slog.Logger
+	DB           *store.DB
+	DBPath       string // WAL 크기 보고용 (비워도 됨)
+	Collector    *collector.Collector
+	Budget       *budget.Budget
+	Regions      *grid.Table
+	Version      string
+	IP           *ratelimit.ClientIP
+	Now          func() time.Time // nil이면 kst.Now
+	Log          *slog.Logger
+	KakaoRESTKey string // 비우면 행정구역만 검색한다
 
 	Air   *air.Client  // nil이면 타임라인에 미세먼지(air)를 넣지 않는다
 	Fog   *fog.Client  // nil이면 타임라인에 안개(fog)를 넣지 않는다
@@ -73,9 +74,10 @@ type Options struct {
 
 // Server는 HTTP 핸들러 묶음이다.
 type Server struct {
-	o       Options
-	log     *slog.Logger
-	started time.Time
+	o         Options
+	log       *slog.Logger
+	started   time.Time
+	kakaoHTTP http.Client
 
 	limTimeline *ratelimit.Limiter // GET /api/timeline: 분당 60, 순간 20
 	limLookup   *ratelimit.Limiter // /api/search, /api/grid: 분당 120
@@ -113,6 +115,10 @@ func New(o Options) *Server {
 	}
 	return &Server{
 		o: o, log: o.Log, started: o.Now(),
+		kakaoHTTP: http.Client{
+			Timeout:       3 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 		limTimeline: ratelimit.New(60, time.Minute, 20, nil),
 		limLookup:   ratelimit.New(120, time.Minute, 120, nil),
 		limMCP:      ratelimit.New(120, time.Minute, 60, nil),
@@ -392,13 +398,14 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 // --- /api/search ---
 
 type regionJSON struct {
-	Code string   `json:"code"`
-	Name string   `json:"name"`
-	Full string   `json:"full"`
-	NX   int      `json:"nx"`
-	NY   int      `json:"ny"`
-	Lat  *float64 `json:"lat"`
-	Lon  *float64 `json:"lon"`
+	Code    string   `json:"code,omitempty"`
+	PlaceID string   `json:"place_id,omitempty"`
+	Name    string   `json:"name"`
+	Full    string   `json:"full"`
+	NX      int      `json:"nx"`
+	NY      int      `json:"ny"`
+	Lat     *float64 `json:"lat"`
+	Lon     *float64 `json:"lon"`
 }
 
 func toRegionJSON(r *grid.Region) regionJSON {
@@ -429,7 +436,21 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	for _, reg := range s.o.Regions.Search(q, limit) {
 		items = append(items, toRegionJSON(reg))
 	}
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	cache := "public, max-age=3600"
+	// shortcut: 키워드 두 글자부터 첫 페이지만 검색한다. 필요하면 명시적 검색·페이지 이동을 추가한다.
+	if s.o.KakaoRESTKey != "" && r.URL.Path == "/api/search" && len([]rune(q)) >= 2 && len(items) < limit {
+		cache = "no-store"
+		places, err := s.kakaoPlaces(r.Context(), q, min(limit-len(items), 15))
+		if err != nil {
+			s.log.Warn("kakao: place search failed", "err", err)
+			if len(items) == 0 {
+				writeErr(w, http.StatusBadGateway, "place_search_failed", "장소를 검색하지 못했어요. 잠시 뒤 다시 시도해 주세요.", 0)
+				return
+			}
+		}
+		items = append(items, places...)
+	}
+	w.Header().Set("Cache-Control", cache)
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 

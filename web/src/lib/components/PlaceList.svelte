@@ -3,7 +3,7 @@
 	import { app } from '$lib/app.svelte';
 	import { deg, district, shortFull, weatherWord } from '$lib/format';
 	import { samePlace } from '$lib/storage';
-	import type { Place, Region } from '$lib/types';
+	import type { Place, SearchResult } from '$lib/types';
 	import Icon from './Icon.svelte';
 	import FavRow from './FavRow.svelte';
 
@@ -14,37 +14,32 @@
 	}: { onpick: (p: Place) => void; onbell: (p: Place) => void; variant?: 'sheet' | 'aside' } = $props();
 
 	let q = $state('');
-	let results = $state<Region[] | null>(null);
-	let searching = $state(false);
+	let results = $state<SearchResult[] | null>(null);
 	let searchErr = $state('');
 	let input: HTMLInputElement | undefined = $state();
 	let geo = $state<'idle' | 'busy' | 'denied' | 'outside' | 'error' | 'unsupported'>('idle');
 
-	let timer: ReturnType<typeof setTimeout> | null = null;
-	let seq = 0;
 	$effect(() => {
 		const term = q.trim();
-		if (timer) clearTimeout(timer);
 		searchErr = '';
-		if (!term) {
-			results = null;
-			return;
-		}
-		timer = setTimeout(async () => {
-			const my = ++seq;
-			searching = true;
+		results = null;
+		if (!term) return;
+		let active = true;
+		const timer = setTimeout(async () => {
 			try {
 				const r = await api.search(term);
-				if (my === seq) results = r.items;
+				if (active) results = r.items;
 			} catch (e) {
-				if (my === seq) searchErr = e instanceof ApiError ? e.message : '검색하지 못했어요.';
-			} finally {
-				if (my === seq) searching = false;
+				if (active) searchErr = e instanceof ApiError ? e.message : '검색하지 못했어요.';
 			}
 		}, 250);
+		return () => {
+			active = false;
+			clearTimeout(timer);
+		};
 	});
 
-	const regionPlace = (r: Region): Place => ({ name: r.name, full: r.full, region: r.code, nx: r.nx, ny: r.ny });
+	const resultPlace = (r: SearchResult): Place => ({ name: r.name, full: r.full, region: r.code, nx: r.nx, ny: r.ny });
 
 	function locate() {
 		if (!('geolocation' in navigator)) {
@@ -131,14 +126,14 @@
 			bind:this={input}
 			type="search"
 			bind:value={q}
-			placeholder={variant === 'aside' ? '동 이름으로 검색' : '동 이름으로 검색 (예: 서교동)'}
-			aria-label="지역 검색"
+			placeholder={variant === 'aside' ? '동 또는 장소 검색' : '동 또는 장소 검색 (예: 서교동, 서울역)'}
+			aria-label="동 또는 장소 검색"
 			enterkeyhint="search"
 			autocomplete="off"
 			autocapitalize="off"
 			spellcheck="false"
 			onkeydown={(e) => {
-				if (e.key === 'Enter' && results?.length) onpick(regionPlace(results[0]));
+				if (e.key === 'Enter' && !e.isComposing && results?.length) onpick(resultPlace(results[0]));
 			}}
 		/>
 	</label>
@@ -147,14 +142,16 @@
 		<div class="results" aria-live="polite">
 			{#if searchErr}
 				<p class="empty">{searchErr}</p>
-			{:else if results && results.length === 0 && !searching}
-				<p class="empty">'{q.trim()}'와 맞는 동이 없어요. 동 이름으로 검색해 보세요. 예: 서교동, 역삼1동</p>
+			{:else if results?.length === 0}
+				<p class="empty">'{q.trim()}' 검색 결과가 없어요. 다른 이름으로 찾아보세요.</p>
 			{:else if results}
-				{#each results as r (r.code)}
-					{@const p = regionPlace(r)}
+				{#each results as r (r.code ?? `kakao:${r.place_id}`)}
+					{@const p = resultPlace(r)}
 					<div class="row line">
 						<button type="button" class="name" onclick={() => onpick(p)}>
-							<span class="dim">{district(r.full)}&nbsp;</span>{#each hl(r.name, q) as part, k (k)}{#if part.b}<b>{part.t}</b>{:else}{part.t}{/if}{/each}
+							{#if r.code}<span class="dim">{district(r.full)}&nbsp;</span>{/if}
+							{#each hl(r.name, q) as part, k (k)}{#if part.b}<b>{part.t}</b>{:else}{part.t}{/if}{/each}
+							{#if r.place_id && r.full}<span class="dim address">{r.full}</span>{/if}
 						</button>
 						<button
 							type="button"
@@ -178,13 +175,13 @@
 		</button>
 		{#if geo === 'denied' || geo === 'unsupported'}
 			<div class="note">
-				<span>위치 권한이 꺼져 있어요. iPhone 설정 → Safari → 위치에서 허용하거나, 동 이름으로 찾아보세요.</span>
-				<button type="button" class="dark-pill" onclick={() => input?.focus()}>동 이름으로 찾기</button>
+				<span>위치 권한이 꺼져 있어요. iPhone 설정 → Safari → 위치에서 허용하거나, 검색창에서 찾아보세요.</span>
+				<button type="button" class="dark-pill" onclick={() => input?.focus()}>검색으로 찾기</button>
 			</div>
 		{:else if geo === 'outside'}
-			<div class="note"><span>지금 위치는 기상청 예보 범위 밖이에요. 동 이름으로 찾아보세요.</span></div>
+			<div class="note"><span>지금 위치는 기상청 예보 범위 밖이에요. 검색창에서 다른 곳을 찾아보세요.</span></div>
 		{:else if geo === 'error'}
-			<div class="note"><span>위치를 알아내지 못했어요. 잠시 뒤 다시 시도하거나 동 이름으로 찾아보세요.</span></div>
+			<div class="note"><span>위치를 알아내지 못했어요. 잠시 뒤 다시 시도하거나 검색창에서 찾아보세요.</span></div>
 		{/if}
 
 		{#if variant === 'aside' && app.place && !app.isFav(app.place)}
@@ -237,7 +234,7 @@
 			<div class="cap">최근 본 곳</div>
 			{#each app.recent.slice(0, 5) as r (r.region ?? `${r.nx},${r.ny},${r.name}`)}
 				<div class="row">
-					<button type="button" class="name" onclick={() => onpick(r)}>{shortFull(r.full, r.name)}</button>
+					<button type="button" class="name" onclick={() => onpick(r)}>{r.region ? shortFull(r.full, r.name) : r.name}</button>
 					<button
 						type="button"
 						class="icon-btn"
@@ -349,6 +346,10 @@
 	}
 	.dim {
 		color: var(--text-2);
+	}
+	.address {
+		display: block;
+		font-size: 12px;
 	}
 	.icon-btn {
 		width: 44px;

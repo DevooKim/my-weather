@@ -1,5 +1,5 @@
 // HTTP API 호출. 계약: docs/api-design-v1.md §2
-import type { NowItem, Place, Region, Timeline } from './types';
+import type { NowItem, Place, SearchResult, Timeline } from './types';
 
 export class ApiError extends Error {
 	constructor(
@@ -67,7 +67,7 @@ export const api = {
 	timeline: (p: { nx: number; ny: number; region?: string }) =>
 		call<Timeline>('GET', '/api/timeline?' + placeQuery(p), undefined, 20000),
 	search: (q: string, limit = 20) =>
-		get<{ items: Region[] }>(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+		get<{ items: SearchResult[] }>(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`),
 	grid: (lat: number, lon: number) =>
 		get<{
 			nx: number | null;

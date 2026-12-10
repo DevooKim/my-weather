@@ -143,12 +143,12 @@ class AppState {
 				this.timeline = tl;
 				this.staleAt = null;
 				this.error = null;
-				// 표에 있는 이름·행정구역을 장소에 채운다
+				// 이름이 있는 격자 장소는 행정구역으로 바꾸지 않는다.
 				if ((tl.place.full && !p.full) || !p.name) {
 					const filled: Place = {
 						...p,
 						full: p.full || tl.place.full,
-						region: p.region || tl.place.region,
+						region: p.region || (p.name ? undefined : tl.place.region),
 						name: p.name || tl.place.name || `격자 ${p.nx},${p.ny}`
 					};
 					this.place = filled;
