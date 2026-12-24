@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { dailyWord, dayLabel, deg } from '$lib/format';
+	import { dailyWord, dayName, deg } from '$lib/format';
 	import type { Timeline } from '$lib/types';
-	import { iconColor, iconFor, tempColor } from '$lib/weather';
+	import { iconFor, rainLikely, tempColor } from '$lib/weather';
 	import Icon from './Icon.svelte';
 
 	let { tl, onpick }: { tl: Timeline; onpick: (date: string) => void } = $props();
@@ -13,25 +13,23 @@
 </script>
 
 {#if days.length}
-	<h2 class="h">일별</h2>
+	<h2 class="h">일별 <small>누르면 그날 시간별로 보여요</small></h2>
 	<ul class="list">
 		{#each days as d (d.date)}
-			{@const icon = iconFor(d, true)}
-			{@const label = dayLabel(d.date + 'T12:00:00+09:00', tl.now)}
-			{@const today = d.label === '오늘'}
+			{@const [name, sub] = dayName(d.date + 'T12:00:00+09:00', tl.now)}
 			<li>
 				<button
 					type="button"
 					class="row"
-					class:today
+					class:today={d.label === '오늘'}
 					onclick={() => onpick(d.date)}
-					aria-label="{label} {dailyWord(d)} 최저 {deg(d.tmin)} 최고 {deg(d.tmax)}{d.pop_max != null
+					aria-label="{name} {sub} {dailyWord(d)} 최저 {deg(d.tmin)} 최고 {deg(d.tmax)}{d.pop_max != null
 						? ` 강수확률 ${d.pop_max}%`
 						: ''}. 타임라인에서 보기"
 				>
-					<span class="label">{label}</span>
-					<span class="icon"><Icon name={icon} size={22} color={iconColor(icon)} /></span>
-					<span class="pop">{d.pop_max != null && d.pop_max > 0 ? `${d.pop_max}%` : ''}</span>
+					<span class="label"><b>{name}</b><small>{sub}</small></span>
+					<span class="icon"><Icon name={iconFor(d, true)} size={26} /></span>
+					<span class="pop" class:hi={rainLikely(d.wet, d.pop_max)}>{d.pop_max ? `${d.pop_max}%` : ''}</span>
 					<span class="min">{deg(d.tmin)}</span>
 					<span class="bar">
 						{#if d.tmin != null && d.tmax != null}
@@ -52,9 +50,15 @@
 
 <style>
 	.h {
-		margin: 20px 20px 8px;
-		font-size: 15px;
+		margin: 24px 20px 8px;
+		font-size: 16px;
 		font-weight: 700;
+	}
+	.h small {
+		margin-left: 4px;
+		font-size: 12px;
+		font-weight: 500;
+		color: var(--text-3);
 	}
 	.list {
 		list-style: none;
@@ -64,7 +68,7 @@
 	.row {
 		width: 100%;
 		min-height: 52px;
-		padding: 0 4px;
+		padding: 0 8px;
 		display: flex;
 		align-items: center;
 		gap: 8px;
@@ -76,6 +80,9 @@
 		text-align: left;
 		cursor: pointer;
 	}
+	li:first-child .row {
+		border-top-color: transparent;
+	}
 	.row.today {
 		background: var(--tl-sel);
 		border-radius: 14px;
@@ -85,44 +92,51 @@
 		border-top-color: transparent;
 	}
 	.label {
-		width: 76px;
-		font-size: 14px;
-		color: var(--text-2);
+		width: 56px;
+		display: flex;
+		flex-direction: column;
+		font-size: 15px;
 		flex: none;
 	}
-	.today .label {
+	.label b {
+		font-weight: 600;
+	}
+	.label small {
+		font-size: 12px;
+		color: var(--text-3);
+	}
+	.today b {
 		font-weight: 700;
-		color: var(--text);
+		color: var(--accent-text);
 	}
 	.icon {
-		width: 28px;
 		display: flex;
-		justify-content: center;
 		flex: none;
 	}
 	.pop {
-		width: 40px;
-		font-size: 12px;
-		color: var(--accent-text);
-		text-align: right;
-		flex: none;
-	}
-	.min,
-	.max {
-		font-variant-numeric: tabular-nums;
-	}
-	.min {
-		width: 32px;
-		font-size: 14px;
+		width: 38px;
+		font-size: 13px;
 		color: var(--text-3);
 		text-align: right;
 		flex: none;
 	}
+	.pop.hi {
+		color: var(--accent-text);
+		font-weight: 700;
+	}
+	.min,
 	.max {
-		width: 32px;
-		font-size: 14px;
-		font-weight: 500;
+		width: 38px;
+		font-size: 16px;
+		font-variant-numeric: tabular-nums;
+		text-align: right;
 		flex: none;
+	}
+	.min {
+		color: var(--text-3);
+	}
+	.max {
+		font-weight: 700;
 	}
 	.bar {
 		flex-grow: 1;

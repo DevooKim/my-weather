@@ -39,12 +39,23 @@ function dayDiff(a: string, b: string) {
 
 const REL: Record<number, string> = { [-1]: '어제', 0: '오늘', 1: '내일', 2: '모레' };
 
-/** "어제 9일", "오늘 10일", "12일 목" */
+/** "어제"·"오늘"·"내일"·"모레". 그 밖의 날은 '' */
+export function relDay(iso: string | number, nowIso: string) {
+	return REL[dayDiff(kst(iso).date, kst(nowIso).date)] ?? '';
+}
+
+/** "오늘 10일 화요일", "12일 목요일" */
 export function dayLabel(iso: string, nowIso: string) {
 	const p = kst(iso);
-	const diff = dayDiff(p.date, kst(nowIso).date);
-	const rel = REL[diff];
-	return rel ? `${rel} ${p.d}일` : `${p.d}일 ${WEEK[p.wd]}`;
+	return `${relDay(iso, nowIso)} ${p.d}일 ${WEEK[p.wd]}요일`.trim();
+}
+
+/** 이름과 날짜 두 줄: ["내일", "12/25 금"], ["일요일", "12/27"] */
+export function dayName(iso: string | number, nowIso: string): [string, string] {
+	const p = kst(iso);
+	const rel = relDay(iso, nowIso);
+	const md = `${p.mo}/${p.d}`;
+	return rel ? [rel, `${md} ${WEEK[p.wd]}`] : [`${WEEK[p.wd]}요일`, md];
 }
 
 export function hm(iso: string) {
@@ -98,6 +109,13 @@ export function amountText(a: Amount | null | undefined, unit = 'mm') {
 
 export function round1(v: number) {
 	return Math.round(v * 10) / 10;
+}
+
+/** 좁은 칸용 강수량: "2.5mm". 강약 코드만 있는 먼 칸은 약함·보통·강함, 비가 없으면 '' */
+export function rainShort(s: Slot) {
+	if (!s.wet || !s.pcp) return '';
+	if (s.pcp.code != null) return ['', '약함', '보통', '강함'][s.pcp.code] ?? '';
+	return s.pcp.mm > 0 ? `${round1(s.pcp.mm)}mm` : '';
 }
 
 const DIR_KO: Record<string, string> = {

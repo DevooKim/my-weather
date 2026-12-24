@@ -36,10 +36,10 @@ class AppState {
 	motionOpen = $state(false);
 	/** 모션 데모: 날씨 모션 보기에서 고른 장면을 첫 화면 배경에 잠깐 씌운다(새로고침하면 사라짐) */
 	demo = $state<{ name: string; scene: Scene } | null>(null);
-	toast = $state<string | null>(null);
+	toast = $state<{ msg: string; undo?: () => void } | null>(null);
 
 	#timer: ReturnType<typeof setTimeout> | null = null;
-	#toastTimer: ReturnType<typeof setTimeout> | null = null;
+	#toastTimer: ReturnType<typeof setTimeout> | undefined;
 	#seq = 0;
 	#lastFetch = 0;
 	#selectionSeq = 0;
@@ -97,10 +97,16 @@ class AppState {
 		}
 	}
 
-	showToast(msg: string) {
-		this.toast = msg;
-		if (this.#toastTimer) clearTimeout(this.#toastTimer);
-		this.#toastTimer = setTimeout(() => (this.toast = null), 3500);
+	showToast(msg: string, undo?: () => void) {
+		this.toast = { msg, undo };
+		clearTimeout(this.#toastTimer);
+		this.#toastTimer = setTimeout(() => (this.toast = null), undo ? 6000 : 3500);
+	}
+
+	undoToast() {
+		const undo = this.toast?.undo;
+		this.toast = null;
+		undo?.();
 	}
 
 	// ── 장소·타임라인 ─────────────────────────────
@@ -165,10 +171,11 @@ class AppState {
 			.catch((e: unknown) => {
 				if (seq !== this.#seq) return;
 				const err = e instanceof ApiError ? e : new ApiError(0, 'network', String(e));
+				const c = store.cachedTimeline(p);
+				if (err.network && c && !this.timeline) this.timeline = c.tl;
+				// 끊김이든 서버 오류든 새로 받지 못했으면, 보이는 날씨가 언제 것인지 배너로 알린다
+				if (this.timeline) this.staleAt ??= c?.at ?? Date.now();
 				if (err.network) {
-					const c = store.cachedTimeline(p);
-					if (c && !this.timeline) this.timeline = c.tl;
-					if (this.timeline) this.staleAt = this.staleAt ?? c?.at ?? Date.now();
 					this.error = { kind: 'network', message: err.message };
 					this.#timer = setTimeout(() => this.reload(), 60_000);
 				} else if (err.status === 503) {
@@ -226,9 +233,14 @@ class AppState {
 
 	async toggleStar(p: Place) {
 		const existing = this.favOf(p);
+		const at = this.favs.findIndex((f) => samePlace(f, p));
+		// 별은 한 번 누르면 바로 빠진다. 이름·순서·알림까지 사라지므로 되돌릴 길을 준다
+		const removed = (f: Place) => this.showToast(`${f.name} 즐겨찾기에서 뺐어요`, () => this.#restoreFav(f, at));
 		if (!this.signedIn) {
-			if (existing) this.#setFavs(this.favs.filter((f) => !samePlace(f, p)));
-			else this.#setFavs([...this.favs, { ...p, id: undefined, alerts: undefined }]);
+			if (existing) {
+				this.#setFavs(this.favs.filter((f) => !samePlace(f, p)));
+				removed(existing);
+			} else this.#setFavs([...this.favs, { ...p, id: undefined, alerts: undefined }]);
 			this.refreshNow();
 			return;
 		}
@@ -237,6 +249,7 @@ class AppState {
 				const r = await api.deleteFavorite(existing.id);
 				this.favVersion = r.version;
 				this.#setFavs(this.favs.filter((f) => !samePlace(f, p)));
+				removed(existing);
 			} else {
 				const r = await api.addFavorite({ name: p.name, region: p.region, nx: p.nx, ny: p.ny });
 				this.favVersion = r.version;
@@ -249,6 +262,17 @@ class AppState {
 
 	async removeFav(p: Place) {
 		if (this.isFav(p)) await this.toggleStar(p);
+	}
+
+	/** 뺀 즐겨찾기를 같은 자리에, 알림까지 되살린다 */
+	async #restoreFav(f: Place, at: number) {
+		if (!this.isFav(f)) await this.toggleStar(f);
+		const back = this.favOf(f);
+		if (!back) return; // 서버가 거절함(이유는 toggleStar가 알린다)
+		const next = this.favs.filter((x) => !samePlace(x, f));
+		next.splice(at, 0, back);
+		await this.reorder(next);
+		if (f.alerts?.soon || f.alerts?.eve) await this.setAlerts(back, f.alerts);
 	}
 
 	async reorder(next: Place[]) {
@@ -310,7 +334,7 @@ class AppState {
 			this.signedIn = false;
 			this.admin = false;
 			this.role = '';
-			this.showToast('로그인이 풀렸어요. 메뉴의 정보 칸을 빠르게 세 번 눌러 다시 로그인하세요.');
+			this.showToast('로그인이 풀렸어요. 설정의 정보 칸을 빠르게 세 번 눌러 다시 로그인하세요.');
 			return;
 		}
 		this.showToast(e instanceof ApiError ? e.message : '요청이 실패했어요.');

@@ -20,5 +20,7 @@ export function heroText(tl: Timeline | null) {
 	const desc = [precip ? precip.replace(/^(\S+) /, '$1 · 시간당 ') : word, fogWord, feels, airBad].filter(Boolean).join(' · ');
 	/** 접힌 한 줄용 */
 	const short = precip || word;
-	return { tmp, desc, short };
+	const today = tl?.daily?.find((d) => d.label === '오늘');
+	const range = today?.tmin != null && today.tmax != null ? `최저 ${deg(today.tmin)} · 최고 ${deg(today.tmax)}` : '';
+	return { tmp, desc, short, range };
 }

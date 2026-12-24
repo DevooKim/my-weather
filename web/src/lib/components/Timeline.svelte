@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { dayLabel, kst, round1 } from '$lib/format';
+	import { dayLabel, hourLabel, kst, rainShort, round1 } from '$lib/format';
 	import type { Timeline } from '$lib/types';
-	import { iconColor, slotIcon, tempColor } from '$lib/weather';
+	import { rainLikely, slotIcon, tempColor } from '$lib/weather';
 	import Icon from './Icon.svelte';
 
 	let {
@@ -14,6 +14,7 @@
 	}: {
 		tl: Timeline;
 		selected: number;
+		/** PC: 이름 띠가 붙은 강수량 막대·확률·바람·습도 줄. 폰은 물방울 확률과 강수량 글자만 */
 		meteo?: boolean;
 		cw?: number;
 		onselect: (i: number) => void;
@@ -33,41 +34,74 @@
 		return f >= 0 ? f : n - 1;
 	});
 
-	// 세로 배치
-	const TAG = 20,
-		DAY = 22,
-		ICON = 38,
-		CHART = 96,
-		TEMP = 22,
-		PCP = 40,
-		POP = 22,
+	const cols = $derived(
+		slots.map((s, i) => {
+			const dayStart = i === 0 || kst(s.t).h === 0;
+			const mm = s.wet && s.pcp ? s.pcp.mm : 0;
+			return {
+				s,
+				i,
+				x: i * cw,
+				dayStart,
+				icon: slotIcon(s, tl.daily),
+				mm,
+				mmLabel: mm > 0 ? (s.pcp?.code != null ? '' : String(round1(mm))) : '',
+				code: s.pcp?.code ?? 0
+			};
+		})
+	);
+	// 날짜 줄: 하루치 칸 위에 걸치고, 옆으로 넘겨도 이름이 왼쪽에 남는다. 칸이 한둘뿐인 끝 날은 "28일"만
+	const days = $derived.by(() => {
+		const out: { i: number; n: number }[] = [];
+		for (const c of cols) {
+			if (c.dayStart) out.push({ i: c.i, n: 0 });
+			out[out.length - 1].n++;
+		}
+		return out.map((d) => {
+			const t = slots[d.i].t;
+			const full = dayLabel(t, tl.now);
+			return { ...d, today: full.startsWith('오늘'), label: d.n * cw < 120 ? `${kst(t).d}일` : full };
+		});
+	});
+
+	// 세로 배치. 위에서부터: (날짜 줄은 svg 위 HTML), 시각, 아이콘, 기온 선, 기온 숫자, 기상 줄들
+	const DAY = 26,
+		HOUR = 28,
+		ICON = 34,
+		CHART = 84,
+		TEMP = 26,
+		LBL = 20,
+		POP = 20,
+		AMT = 16,
 		ARW = 26,
 		WND = 20,
 		HUM = 22,
-		HOUR = 22,
-		LBL = 16,
 		BOTTOM = 6;
-	// 위에서부터: 지금 표시, 날짜, 시각, 아이콘, 기온 선, 기온 숫자, (기상 줄들)
-	const yDay = TAG;
-	const yHour = yDay + DAY;
-	const yIcon = yHour + HOUR;
+	const yIcon = HOUR;
 	const yChart = yIcon + ICON;
 	const yTemp = yChart + CHART;
 	// 기상 줄마다 위에 이름 띠(LBL)를 따로 둔다. 값과 같은 줄에 이름을 쓰면 첫 칸 값과 겹친다
 	const yPcpL = yTemp + TEMP;
 	const yPcp = yPcpL + LBL;
-	const yPop = yPcp + PCP;
-	const yArwL = yPop + POP;
-	const yArw = yArwL + LBL;
-	const yWnd = yArw + ARW;
-	const yHumL = yWnd + WND;
-	const yHum = yHumL + LBL;
-	const H = $derived((meteo ? yHum + HUM : yPcpL) + BOTTOM);
-	const ROWS = [
-		{ y: yPcpL, label: '강수 mm · 확률' },
-		{ y: yArwL, label: '바람 m/s' },
-		{ y: yHumL, label: '습도' }
-	];
+	// 비·눈 예보가 하나도 없으면 강수량 자리를 비워 두지 않는다
+	const wet = $derived(cols.some((c) => c.mm > 0 || c.code > 0));
+	const PCP = $derived(wet ? 40 : 0);
+	const yPop = $derived(meteo ? yPcp + PCP : yPcpL);
+	const yArwL = $derived(yPop + POP);
+	const yArw = $derived(yArwL + LBL);
+	const yWnd = $derived(yArw + ARW);
+	const yHumL = $derived(yWnd + WND);
+	const yHum = $derived(yHumL + LBL);
+	const H = $derived((meteo ? yHum + HUM : yPop + POP + (wet ? AMT : 0)) + BOTTOM);
+	const rows = $derived(
+		meteo
+			? [
+					{ y: yPcpL, label: wet ? '강수량 mm · 강수확률' : '강수확률' },
+					{ y: yArwL, label: '바람 m/s' },
+					{ y: yHumL, label: '습도' }
+				]
+			: []
+	);
 
 	const cx = (i: number) => i * cw + cw / 2;
 	// 지금 칸의 왼쪽 경계. 칸 가운데에 두면 글자 위를 지나간다.
@@ -143,27 +177,6 @@
 	const gy2 = $derived(yChart + CHART - pad);
 	const uid = Math.random().toString(36).slice(2, 8);
 
-	const cols = $derived(
-		slots.map((s, i) => {
-			const p = kst(s.t);
-			const dayStart = i === 0 || p.h === 0;
-			const icon = slotIcon(s, tl.daily);
-			const mm = s.wet && s.pcp ? s.pcp.mm : 0;
-			return {
-				s,
-				i,
-				x: i * cw,
-				dayStart,
-				dayLabel: dayStart ? dayLabel(s.t, tl.now) : '',
-				hour: String(p.h).padStart(2, '0'),
-				icon,
-				mm,
-				mmLabel: mm > 0 ? (s.pcp?.code != null ? '' : String(round1(mm))) : '',
-				code: s.pcp?.code ?? 0
-			};
-		})
-	);
-
 	const band = $derived.by(() => {
 		let a = -1,
 			b = -1;
@@ -235,6 +248,11 @@
 </script>
 
 <div class="scroller" role="presentation" bind:this={scroller} onpointerdown={moved} onwheel={moved} ontouchstart={moved}>
+	<div class="days" style="height:{DAY}px" aria-hidden="true">
+		{#each days as d (d.i)}
+			<div class:today={d.today} style="width:{d.n * cw}px"><span>{d.label}</span></div>
+		{/each}
+	</div>
 	<svg
 		width={W}
 		height={H}
@@ -245,7 +263,7 @@
 		aria-valuemin={0}
 		aria-valuemax={n - 1}
 		aria-valuenow={selected}
-		aria-valuetext={cols[selected] ? `${cols[selected].dayLabel || dayLabel(slots[selected].t, tl.now)} ${cols[selected].hour}시` : ''}
+		aria-valuetext={slots[selected] ? `${dayLabel(slots[selected].t, tl.now)} ${hourLabel(slots[selected].t)}` : ''}
 		onkeydown={key}
 		onpointerleave={() => onhover?.(null)}
 	>
@@ -272,14 +290,14 @@
 
 		<!-- 1시간 띠, 실측(과거) 배경 -->
 		{#if band}
-			<rect x={band.x} y={TAG} width={band.w} height={H - TAG} fill="var(--tl-band)" />
+			<rect x={band.x} y="0" width={band.w} height={H} fill="var(--tl-band)" />
 		{/if}
-		<rect x="0" y={TAG} width={Math.max(0, nowX)} height={H - TAG} fill="var(--tl-past)" />
+		<rect x="0" y="0" width={Math.max(0, nowX)} height={H} fill="var(--tl-past)" />
 
 		<!-- 날짜 구분선 -->
 		{#each cols as c (c.i)}
 			{#if c.dayStart && c.i > 0}
-				<line x1={c.x + 0.5} x2={c.x + 0.5} y1={TAG + 4} y2={H} stroke="var(--line-2)" stroke-dasharray="2 4" />
+				<line x1={c.x + 0.5} x2={c.x + 0.5} y1="0" y2={H} stroke="var(--line-2)" stroke-dasharray="2 4" />
 			{/if}
 		{/each}
 
@@ -287,25 +305,28 @@
 		{#if selected >= 0 && selected < n}
 			<rect
 				x={selected * cw + 3}
-				y={yHour - 2}
+				y="1"
 				width={cw - 6}
-				height={H - yHour - 2}
-				rx={(cw - 6) / 2}
+				height={H - 2}
+				rx="14"
 				class="sel"
 			/>
 		{/if}
 
-		<!-- 지금 세로선 -->
-		<line x1={nowX} x2={nowX} y1={TAG} y2={H} stroke="url(#nl-{uid})" stroke-width="1.5" />
-		<rect x={Math.max(0, nowX - 18)} y="1" width="36" height="18" rx="9" fill="var(--accent)" />
-		<text x={Math.max(18, nowX)} y="14" text-anchor="middle" class="tag">지금</text>
+		<!-- 지금 세로선: 왼쪽은 지난 기록, 오른쪽은 예보 -->
+		<line x1={nowX} x2={nowX} y1="0" y2={H} stroke="url(#nl-{uid})" stroke-width="1.5" />
 
 		{#each cols as c (c.i)}
-			{#if c.dayLabel}
-				<text x={c.x + 6} y={yDay + 15} class="day" class:today={c.dayLabel.startsWith('오늘')}>{c.dayLabel}</text>
+			{#if c.s.phase === 'now'}
+				<rect x={c.x + cw / 2 - 18} y="5" width="36" height="20" rx="10" fill="var(--accent)" />
+				<text x={c.x + cw / 2} y="19" text-anchor="middle" class="tag">지금</text>
+			{:else}
+				<text x={c.x + cw / 2} y="19" text-anchor="middle" class="hour" class:selh={c.i === selected}
+					>{hourLabel(c.s.t)}</text
+				>
 			{/if}
-			<g transform="translate({c.x + cw / 2 - 12},{yIcon + 7})" opacity={c.i < nowIdx ? 0.55 : 1}>
-				<Icon name={c.icon} size={24} color={iconColor(c.icon)} />
+			<g transform="translate({c.x + cw / 2 - 12},{yIcon + 4})" opacity={c.i < nowIdx ? 0.6 : 1}>
+				<Icon name={c.icon} size={24} />
 			</g>
 			{#if c.s.tmp != null}
 				<text
@@ -320,55 +341,50 @@
 					>{Math.round(c.s.tmp)}°</text
 				>
 			{/if}
+			{#if meteo && (c.mm > 0 || c.code > 0)}
+				{@const bh = c.code > 0 ? [0, 5, 12, 22][c.code] : Math.min(22, Math.max(2, c.mm * 6))}
+				{@const bw = Math.max(6, cw * 0.4)}
+				<rect
+					x={c.x + cw / 2 - bw / 2}
+					y={yPcp + PCP - bh - 2}
+					width={bw}
+					height={bh}
+					rx={Math.min(3, bh / 2)}
+					fill="url(#rb-{uid})"
+				/>
+				<text x={c.x + cw / 2} y={yPcp + PCP - bh - 5} text-anchor="middle" class="small hi">{c.mmLabel}</text>
+			{/if}
+			{#if c.s.pop != null}
+				<g class="small" class:hi={rainLikely(c.s.wet, c.s.pop)}>
+					{#if !meteo}
+						<!-- 물방울: 글자 너비(한 자리 약 7px)만큼 왼쪽으로 -->
+						<path
+							d="M0-4.2C1.6-2 2.9-.6 2.9 1.1a2.9 2.9 0 0 1-5.8 0C-2.9-.6-1.6-2 0-4.2z"
+							transform="translate({c.x + cw / 2 - 5 - 3.5 * String(c.s.pop).length},{yPop + 10})"
+						/>
+					{/if}
+					<text x={c.x + cw / 2 + (meteo ? 0 : 5)} y={yPop + 14} text-anchor="middle">{c.s.pop}%</text>
+				</g>
+			{/if}
+			{#if !meteo}
+				<text x={c.x + cw / 2} y={yPop + POP + 11} text-anchor="middle" class="small hi">{rainShort(c.s)}</text>
+			{/if}
 			{#if meteo}
-				{#if c.mm > 0 || c.code > 0}
-					{@const bh = c.code > 0 ? [0, 5, 12, 22][c.code] : Math.min(22, Math.max(2, c.mm * 6))}
-					{@const bw = Math.max(6, cw * 0.4)}
-					<rect
-						x={c.x + cw / 2 - bw / 2}
-						y={yPcp + PCP - bh - 2}
-						width={bw}
-						height={bh}
-						rx={Math.min(3, bh / 2)}
-						fill="url(#rb-{uid})"
-					/>
-					<text x={c.x + cw / 2} y={yPcp + PCP - bh - 5} text-anchor="middle" class="small" fill="var(--accent-text)"
-						>{c.mmLabel}</text
-					>
-				{/if}
-				<text x={c.x + cw / 2} y={yPop + 15} text-anchor="middle" class="small" fill="var(--accent-text)"
-					>{c.s.pop != null ? `${c.s.pop}%` : ''}</text
-				>
 				{#if c.s.vec != null && (c.s.wsd == null || c.s.wsd >= 0.5)}
 					<g transform="translate({c.x + cw / 2},{yArw + ARW / 2}) rotate({(c.s.vec + 180) % 360}) translate(-7,-7)">
 						<Icon name="arrow" size={14} color="var(--text-3)" />
 					</g>
 				{/if}
-				<text x={c.x + cw / 2} y={yWnd + 14} text-anchor="middle" class="small" fill="var(--text-3)">{wsdShort(c.s)}</text>
-				<text x={c.x + cw / 2} y={yHum + 14} text-anchor="middle" class="small" fill="var(--text-3)"
+				<text x={c.x + cw / 2} y={yWnd + 14} text-anchor="middle" class="small">{wsdShort(c.s)}</text>
+				<text x={c.x + cw / 2} y={yHum + 14} text-anchor="middle" class="small"
 					>{c.s.reh != null ? `${Math.round(c.s.reh)}%` : ''}</text
 				>
 			{/if}
-			<text x={c.x + cw / 2} y={yHour + 15} text-anchor="middle" class="hour" class:selh={c.i === selected}
-				>{c.hour}</text
-			>
 		{/each}
 
-		{#if meteo}
-			<!-- 줄 이름: 날짜가 바뀌는 칸마다 되풀이해서 옆으로 넘겨도 보인다 -->
-			{#each ROWS as r (r.label)}
-				<line x1="0" x2={W} y1={r.y + 0.5} y2={r.y + 0.5} stroke="var(--line)" />
-				{#each cols as c (c.i)}
-					{#if c.dayStart}
-						<text x={c.x + 6} y={r.y + 12} class="rowl">{r.label}</text>
-					{/if}
-				{/each}
-			{/each}
-		{/if}
-
-		<!-- 기온 선: 아래로 번지는 면 + 기온 색 선. 지난 구간은 옅게, 추정은 점선 -->
+		<!-- 기온 선: 아래로 번지는 면 + 기온 색 선. 지난 구간 선은 옅게, 추정은 점선 -->
 		{#each segs as sg, k (k)}
-			<path d={sg.area} fill="url(#ta-{uid})" opacity={sg.kind === 'fut' ? 1 : 0.45} />
+			<path d={sg.area} fill="url(#ta-{uid})" />
 		{/each}
 		{#each segs as sg, k (k)}
 			<path
@@ -392,9 +408,9 @@
 		{#each cols as c (c.i)}
 			<rect
 				x={c.x}
-				y={TAG}
+				y="0"
 				width={cw}
-				height={H - TAG}
+				height={H}
 				fill="transparent"
 				class="hit"
 				role="presentation"
@@ -403,10 +419,14 @@
 			/>
 		{/each}
 	</svg>
+	{#each rows as r (r.y)}
+		<div class="strip" style="top:{DAY + r.y}px;width:{W}px;height:{LBL}px" aria-hidden="true"><span>{r.label}</span></div>
+	{/each}
 </div>
 
 <style>
 	.scroller {
+		position: relative;
 		overflow-x: auto;
 		overflow-y: hidden;
 		-webkit-overflow-scrolling: touch;
@@ -415,6 +435,44 @@
 	}
 	.scroller::-webkit-scrollbar {
 		display: none;
+	}
+	.days {
+		display: flex;
+	}
+	.days > div {
+		flex: none;
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 26px;
+		white-space: nowrap;
+		color: var(--text-3);
+	}
+	.days > div + div {
+		border-left: 1px dashed var(--line-2);
+	}
+	.days .today {
+		color: var(--text);
+		font-weight: 700;
+	}
+	/* 줄 이름: 값 위의 얇은 띠. 누름은 아래 칸으로 통과시킨다 */
+	.strip {
+		position: absolute;
+		left: 0;
+		border-top: 1px solid var(--line);
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 20px;
+		white-space: nowrap;
+		color: var(--text-3);
+		pointer-events: none;
+	}
+	/* 옆으로 넘겨도 지금 보는 날짜와 줄 이름이 왼쪽에 남는다 */
+	.days span,
+	.strip span {
+		position: sticky;
+		left: 0;
+		display: inline-block;
+		padding: 0 12px;
 	}
 	svg {
 		display: block;
@@ -432,35 +490,28 @@
 	text {
 		font-size: 13px;
 	}
-	.small {
-		font-size: 11px;
+	.small,
+	.small text {
+		font-size: 12px;
 		font-weight: 500;
+		fill: var(--text-3);
 	}
-	.rowl {
-		font-size: 10px;
-		font-weight: 600;
-		fill: var(--text-4);
+	.small.hi,
+	.small.hi text {
+		fill: var(--accent-text);
+		font-weight: 700;
 	}
 	.tag {
-		font-size: 11px;
+		font-size: 12px;
 		font-weight: 700;
 		fill: #fff;
 	}
 	.sel {
 		fill: var(--tl-sel);
 	}
-	.day {
-		font-size: 12px;
-		font-weight: 600;
-		fill: var(--text-3);
-	}
-	.day.today {
-		fill: var(--text);
-		font-weight: 700;
-	}
 	.temp {
 		fill: var(--text);
-		font-size: 14px;
+		font-size: 15px;
 		font-weight: 600;
 	}
 	.temp.pastt {

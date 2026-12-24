@@ -133,16 +133,17 @@
 	.sheet.tall {
 		height: min(86vh, 640px);
 	}
+	/* 목록을 내려도 손잡이는 위에 남는다(닫기·끌기). 폭 전체가 누르는 영역 */
 	.handle {
-		align-self: center;
-		width: 64px;
-		height: 44px;
-		margin-bottom: -12px;
+		position: sticky;
+		top: 0;
+		z-index: 3;
+		height: 32px;
 		flex: none;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		background: none;
+		background: var(--surface);
 		border: 0;
 		padding: 0;
 		touch-action: none;

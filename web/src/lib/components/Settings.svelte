@@ -204,7 +204,9 @@
 					{/if}
 				</div>
 				<p class="hint">
-					곧 비: 1~3시간 안에 비·눈이 시작되면 · 전날 밤: 매일 22시, 내일 비 예보가 있으면 · 장소 이름을 누르면 바꿀 수 있어요
+					<b>곧 비</b> 1~3시간 안에 비·눈이 시작되면<br />
+					<b>전날 밤</b> 매일 22시, 내일 비 예보가 있으면<br />
+					장소 이름을 누르면 바꿀 수 있어요
 				</p>
 				<button type="button" class="pill" onclick={test} disabled={testing}>{testing ? '보내는 중…' : '테스트 알림 보내기'}</button>
 			</section>
@@ -292,9 +294,11 @@
 				<span>데이터: {info?.data_source ?? '기상청 단기예보 조회서비스 (공공데이터포털)'}</span>
 				{#if lastLine}<span>마지막 수집: {lastLine}</span>{/if}
 			</div>
-			<a class="card item" href="https://www.weather.go.kr/w/index.do" target="_blank" rel="noopener noreferrer">
-				<span class="grow">기상청</span><span class="chev" aria-hidden="true">›</span>
-			</a>
+			<div class="card">
+				<a class="item" href="https://www.weather.go.kr/w/index.do" target="_blank" rel="noopener noreferrer">
+					<span class="grow">기상청 홈페이지</span><span class="chev" aria-hidden="true">›</span>
+				</a>
+			</div>
 		</section>
 	</div>
 </div>
@@ -399,6 +403,8 @@
 		border: 0;
 		min-height: 44px;
 		padding: 0;
+		text-decoration: underline dotted var(--text-4);
+		text-underline-offset: 4px;
 	}
 	input[type='checkbox'] {
 		width: 22px;
@@ -408,8 +414,14 @@
 	}
 	.hint {
 		margin: 0 4px;
-		font-size: 12px;
+		font-size: 13px;
+		line-height: 1.5;
 		color: var(--text-3);
+	}
+	.hint b {
+		margin-right: 4px;
+		font-weight: 600;
+		color: var(--text-2);
 	}
 	.pill {
 		align-self: flex-start;

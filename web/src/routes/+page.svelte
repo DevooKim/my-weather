@@ -26,8 +26,12 @@
 	onMount(() => {
 		app.init();
 		const mq = matchMedia('(min-width: 960px)');
+		let vw = 0;
 		const upd = () => {
 			desktop = mq.matches;
+			// 폭이 그대로인 높이 변화는 무시한다: 사파리 주소창이 접힐 때마다 머리 높이가 바뀌어 내용이 밀린다
+			if (window.innerWidth === vw) return;
+			vw = window.innerWidth;
 			vh = window.innerHeight;
 		};
 		upd();
@@ -46,9 +50,8 @@
 		};
 	});
 
-	// 머리 높이: 1A → 1C → 한 줄
-	const H1A = $derived(Math.round(Math.min(460, Math.max(340, vh * 0.51))));
-	const H1C = 172;
+	// 머리 높이: 1A → 한 줄. 첫 화면에 타임라인과 상세 카드까지 들어오게 화면의 절반보다 조금 작게
+	const H1A = $derived(Math.round(Math.min(420, Math.max(340, vh * 0.45))));
 	const BAR = 56;
 
 	const scene = $derived(app.demo?.scene ?? sceneOf(app.timeline));
@@ -79,28 +82,27 @@
 		if (!tl) return;
 		selT = tl.slots[i].phase === 'now' ? null : tl.slots[i].t;
 	}
-	// 같은 시각 비교 표에서 칸을 누르면: 그 칸을 고르고 타임라인을 그쪽으로 넘긴다
-	function pickSlot(i: number) {
+	// 비교 표·일별에서 고르면: 그 칸을 고르고 타임라인을 그쪽으로 넘긴다.
+	// 폰에서는 결과(타임라인·상세 카드)가 화면 밖 위쪽이라, 한 줄 머리 바로 밑에 오도록 함께 올라간다
+	async function reveal(i: number, where: number) {
 		selectSlot(i);
-		timeline?.scrollToIndex(i, 0.5);
+		if (!desktop) {
+			const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+			window.scrollTo({ top: H1A - BAR, behavior: smooth ? 'smooth' : 'auto' });
+		}
+		await tick();
+		timeline?.scrollToIndex(i, where);
 	}
 	function toNow() {
 		selT = null;
 		timeline?.scrollToIndex(nowIdx);
 	}
 
-	async function pickDay(date: string) {
+	function pickDay(date: string) {
 		if (!tl) return;
 		let i = tl.slots.findIndex((s) => kst(s.t).date === date && kst(s.t).h >= 6);
 		if (i < 0) i = tl.slots.findIndex((s) => kst(s.t).date === date);
-		if (i < 0) return;
-		selectSlot(i);
-		if (!desktop) {
-			const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-			window.scrollTo({ top: H1A - H1C, behavior: smooth ? 'smooth' : 'auto' });
-		}
-		await tick();
-		timeline?.scrollToIndex(i, 0.15);
+		if (i >= 0) reveal(i, 0.15);
 	}
 
 	function pickPlace(p: Place) {
@@ -110,10 +112,7 @@
 		window.scrollTo({ top: 0 });
 	}
 
-	// 메뉴 버튼: 바로 메뉴(설정). 로그인은 메뉴의 정보 칸을 3번 눌러서(Settings)
-	function menu() {
-		openSettings();
-	}
+	// 로그인은 설정의 정보 칸을 3번 눌러서(Settings)
 	function openSettings() {
 		app.settingsOpen = true;
 		history.pushState({ settings: true }, '');
@@ -153,14 +152,14 @@
 </svelte:head>
 
 {#snippet states()}
-	{#if app.error?.kind === 'network' && tl}
+	{#if app.error && tl}
 		<div class="banner" role="status">
-			<span>연결이 끊겨 {staleText}에 받은 날씨를 보여 드려요</span>
-			<button type="button" onclick={() => app.reload()}>다시 시도</button>
+			<span>{app.error.kind === 'network' ? '연결이 끊겨' : '새 날씨를 받지 못해'} {staleText}에 받은 날씨를 보여 드려요</span>
+			{@render retry()}
 		</div>
-	{:else if app.error && !tl}
+	{:else if app.error}
 		<div class="empty" role="status">
-			<Icon name="cloud" size={36} color="var(--text-3)" />
+			<Icon name="cloud" size={40} />
 			{#if app.error.kind === 'unavailable'}
 				<b>이 지역 예보를 아직 받지 못했어요</b>
 				<span
@@ -171,15 +170,15 @@
 			{:else if app.error.kind === 'network'}
 				<b>서버에 연결할 수 없어요</b>
 				<span>인터넷 연결을 확인해 주세요. 1분 뒤 자동으로 다시 시도합니다.</span>
-				<button type="button" class="pill" onclick={() => app.reload()}>다시 시도</button>
 			{:else}
 				<b>날씨를 불러오지 못했어요</b>
 				<span>{app.error.message}</span>
-				<button type="button" class="pill" onclick={() => app.reload()}>다시 시도</button>
 			{/if}
+			{@render retry()}
 		</div>
 	{:else if !tl && app.place}
-		<div class="empty" role="status" aria-busy="true"><span>불러오는 중…</span></div>
+		<!-- 곧 채워질 타임라인·상세 카드 자리 -->
+		<div class="skel" role="status" aria-busy="true"><span class="visually-hidden">불러오는 중</span><i></i><i></i></div>
 	{:else if !app.place}
 		<div class="empty">
 			<b>장소를 골라 주세요</b>
@@ -195,6 +194,12 @@
 	{/if}
 {/snippet}
 
+{#snippet retry()}
+	<button type="button" class="pill" disabled={app.loading} onclick={() => app.reload()}
+		>{app.loading ? '불러오는 중…' : '다시 시도'}</button
+	>
+{/snippet}
+
 {#snippet pendingNote()}
 	{#if pending}
 		<p class="pending" role="status">지난 기록을 채우는 중이에요. 잠시 뒤 저절로 바뀌어요.</p>
@@ -208,14 +213,14 @@
 		<div class="sky" aria-hidden="true"><WeatherCanvas {scene} /></div>
 		<div class="deskbar">
 			<span class="brand">my-weather</span>
-			<button type="button" class="menu" aria-label="메뉴" onclick={menu}><Icon name="menu" size={22} /></button>
+			<button type="button" class="settings" aria-label="설정" onclick={openSettings}><Icon name="gear" size={22} /></button>
 		</div>
 		<section class="dhero" aria-label="지금 날씨">
 			{#if app.place}<h1>{placeTitle}</h1>{/if}
 			{#if tl}
 				<div class="dnow">
 					<span class="dtemp">{deg(ht.tmp)}</span>
-					<span class="ddesc">{ht.desc}</span>
+					<span class="ddesc">{ht.desc}{#if ht.range}<small>{ht.range}</small>{/if}</span>
 				</div>
 				{#if lines.length}
 					<div class="dsum">{#each lines as l, i (i)}<p>{l}</p>{/each}</div>
@@ -238,9 +243,9 @@
 						onselect={selectSlot}
 						onhover={(i) => (hoverIdx = i)}
 					/>
-					<DetailPanel {tl} idx={shownIdx} onnow={toNow} inline={true} />
+					<DetailPanel {tl} idx={shownIdx} onnow={toNow} />
 					{@render pendingNote()}
-					<DayCompare {tl} selected={selIdx} onpick={pickSlot} />
+					<DayCompare {tl} selected={selIdx} onpick={(i) => reveal(i, 0.5)} />
 					<Daily {tl} onpick={pickDay} />
 				{/if}
 			</main>
@@ -252,10 +257,9 @@
 		bar={BAR}
 		{scene}
 		onplace={() => (app.sheetOpen = true)}
-		onmenu={menu}
+		onsettings={openSettings}
 	/>
-	<!-- min-height: 내용이 짧아도 머리가 한 줄이 될 만큼 내릴 수 있게 -->
-	<div class="phone" style="min-height:{vh - BAR}px">
+	<div class="phone">
 		{@render states()}
 		{#if tl}
 			<section class="tl">
@@ -263,10 +267,11 @@
 			</section>
 			<DetailPanel {tl} idx={selIdx} onnow={toNow} />
 			{@render pendingNote()}
-			<DayCompare {tl} selected={selIdx} onpick={pickSlot} />
+			<!-- 폰은 일별이 먼저: 내일·모레 최저·최고를 표 하나 더 넘기지 않고 본다 -->
 			<Daily {tl} onpick={pickDay} />
+			<DayCompare {tl} selected={selIdx} onpick={(i) => reveal(i, 0.5)} />
 		{/if}
-		<p class="foot">기상청 단기예보 조회서비스</p>
+		<p class="foot">{tl ? `${hm(tl.now)} 기준 · ` : ''}기상청 단기예보 조회서비스</p>
 	</div>
 {/if}
 
@@ -286,19 +291,24 @@
 	</div>
 {/if}
 {#if app.toast}
-	<div class="toast" role="status" aria-live="polite">{app.toast}</div>
+	<div class="toast" role="status" aria-live="polite">
+		<span>{app.toast.msg}</span>
+		{#if app.toast.undo}<button type="button" onclick={() => app.undoToast()}>되돌리기</button>{/if}
+	</div>
 {/if}
 
 <style>
 	.phone {
 		max-width: 720px;
 		margin: 0 auto;
+		padding-bottom: env(safe-area-inset-bottom);
 		background: var(--page);
-		min-height: 100vh;
+		/* 내용이 짧아도 머리가 한 줄(56px)이 될 만큼 내릴 수 있게 */
+		min-height: calc(100vh - 56px);
 	}
 	/* 머리(모션) 바로 아래: 하늘 아랫색이 옅게 번져 내려와 흰 바탕과 이어진다 */
 	.tl {
-		padding: 14px 0 6px;
+		padding: 6px 0;
 		background: linear-gradient(
 			to bottom,
 			color-mix(in srgb, var(--sky-bottom, var(--page)) 12%, var(--page)),
@@ -329,16 +339,32 @@
 	.banner span {
 		flex-grow: 1;
 	}
-	.banner button {
-		min-height: 44px;
-		padding: 0 14px;
+	.banner .pill {
 		border: 1px solid var(--warn-border);
-		border-radius: 22px;
 		background: var(--surface);
-		font: inherit;
-		font-size: 13px;
 		color: var(--warn-text);
 		flex: none;
+	}
+	.skel {
+		display: grid;
+		gap: 12px;
+		margin: 16px;
+	}
+	.skel i {
+		height: 190px;
+		border-radius: 18px;
+		background: var(--surface-2);
+		animation: skel 0.9s ease-in-out infinite alternate;
+	}
+	@keyframes skel {
+		to {
+			opacity: 0.45;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.skel i {
+			animation: none;
+		}
 	}
 	.empty {
 		display: flex;
@@ -350,11 +376,11 @@
 		background: var(--surface-2);
 		border-radius: 12px;
 		text-align: center;
-		font-size: 13px;
+		font-size: 14px;
 		color: var(--text-2);
 	}
 	.empty b {
-		font-size: 15px;
+		font-size: 16px;
 		color: var(--text);
 	}
 	.pill {
@@ -365,7 +391,8 @@
 		background: var(--btn-dark);
 		color: var(--btn-dark-text);
 		font: inherit;
-		font-size: 13px;
+		font-size: 14px;
+		font-weight: 600;
 	}
 	.demo {
 		position: fixed;
@@ -402,6 +429,10 @@
 		bottom: calc(24px + env(safe-area-inset-bottom));
 		transform: translateX(-50%);
 		z-index: 60;
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		width: max-content;
 		max-width: calc(100% - 32px);
 		padding: 12px 16px;
 		border-radius: 12px;
@@ -409,6 +440,19 @@
 		color: var(--btn-dark-text);
 		font-size: 14px;
 		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+	}
+	.toast button {
+		flex: none;
+		min-height: 44px;
+		margin: -12px -16px -12px 0;
+		padding: 0 16px;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		font-weight: 700;
+		text-decoration: underline;
+		text-underline-offset: 3px;
 	}
 
 	/* 4B 데스크톱: 모션 배경 + 하늘 머리 + 2단 카드 */
@@ -456,7 +500,7 @@
 		font-weight: 700;
 		color: rgba(255, 255, 255, 0.85);
 	}
-	.menu {
+	.settings {
 		width: 44px;
 		height: 44px;
 		display: flex;
@@ -467,7 +511,7 @@
 		color: #fff;
 		border-radius: 22px;
 	}
-	.menu:hover {
+	.settings:hover {
 		background: rgba(255, 255, 255, 0.12);
 	}
 	/* 하늘 머리: 모션 위 글자라 원래 글꼴. 창 높이에 맞춰 하늘이 넉넉히 보이게 */
@@ -504,10 +548,15 @@
 		font-size: 22px;
 		font-weight: 500;
 	}
+	.ddesc small {
+		display: block;
+		font-size: 16px;
+	}
 	.dsum {
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
+		margin-top: 8px;
 		font-size: 16px;
 		opacity: 0.92;
 	}
@@ -546,6 +595,9 @@
 		margin-left: 8px;
 	}
 	main :global(.list) {
+		margin: 0 4px;
+	}
+	main :global(.panel) {
 		margin: 0 4px;
 	}
 </style>

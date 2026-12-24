@@ -19,7 +19,7 @@
 	--text: #1e2329;
 	--text-2: #424a55;
 	--text-3: #5b6470;
-	--text-4: #8a929c;
+	--text-4: #6c7580;
 	--line: #e4e7eb;
 	--line-2: #d5d9df;
 	--border-strong: #c4c9d0;
@@ -40,10 +40,13 @@
 	--tl-sel: rgba(42, 114, 229, 0.09);
 	--tl-pastline: #8a929c;
 	--bar-rain: #5b8fd0;
-	--temp-bar: #e08a3c;
-	--icon-sun: #b26b00;
-	--icon-rain: #2f6fb5;
-	--icon-gray: #5b6470;
+	--icon-sun: #c97a00;
+	--icon-sun-fill: #ffc94d;
+	--icon-moon: #5b69a6;
+	--icon-moon-fill: #ccd4f4;
+	--icon-cloud: #6b7683;
+	--icon-cloud-fill: #e3e8ee;
+	--icon-rain: #2a6fc9;
 	--font: 'SUIT Variable', 'Apple SD Gothic Neo', 'Pretendard', system-ui, -apple-system, 'Malgun Gothic', sans-serif;
 	/* 날씨 모션 위 글자(첫 화면 머리, 모션 카드 이름)는 원래 글꼴 그대로 */
 	--font-motion: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Pretendard', system-ui, -apple-system, 'Malgun Gothic', sans-serif;
@@ -58,7 +61,7 @@ html[data-theme='dark'] {
 	--text: #e8eaed;
 	--text-2: #c3c8cf;
 	--text-3: #a0a8b3;
-	--text-4: #6f7782;
+	--text-4: #858e9a;
 	--line: #2c323a;
 	--line-2: #3a414b;
 	--border-strong: #4a525d;
@@ -79,10 +82,13 @@ html[data-theme='dark'] {
 	--tl-sel: rgba(77, 141, 255, 0.14);
 	--tl-pastline: #7d8692;
 	--bar-rain: #4d7fc0;
-	--temp-bar: #e08a3c;
 	--icon-sun: #f0a830;
+	--icon-sun-fill: #f0a830;
+	--icon-moon: #e6dca4;
+	--icon-moon-fill: #e6dca4;
+	--icon-cloud: #a7b0bb;
+	--icon-cloud-fill: #3c4550;
 	--icon-rain: #6ea4e6;
-	--icon-gray: #a0a8b3;
 }
 * {
 	box-sizing: border-box;
@@ -100,6 +106,9 @@ body {
 	-webkit-font-smoothing: antialiased;
 	-webkit-tap-highlight-color: transparent;
 	overflow-x: hidden;
+	/* 한글은 낱말 가운데에서 줄을 바꾸지 않는다("시도합/니다" 방지) */
+	word-break: keep-all;
+	overflow-wrap: break-word;
 }
 button,
 input,
@@ -110,6 +119,10 @@ select {
 button {
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
+}
+/* 탭 하이라이트를 껐으므로 눌린 표시를 따로 준다 */
+button:active:not(:disabled) {
+	opacity: 0.6;
 }
 /* 빠르게 여러 번 눌러도 두 번 탭 확대가 되지 않게(손가락 벌려 확대는 그대로) */
 html {

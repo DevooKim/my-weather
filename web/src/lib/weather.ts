@@ -38,21 +38,9 @@ export function iconFor(
 	return 'unknown';
 }
 
-/** 아이콘 색 (라이트/다크 모두 CSS 변수) */
-export function iconColor(n: IconName) {
-	switch (n) {
-		case 'sun':
-		case 'partly-day':
-			return 'var(--icon-sun)';
-		case 'rain':
-		case 'snow':
-		case 'rain_snow':
-			return 'var(--icon-rain)';
-		case 'thunder':
-			return 'var(--icon-sun)';
-		default:
-			return 'var(--icon-gray)';
-	}
+/** 강수확률을 강조할지: 비·눈 예보이거나 60% 이상(전날 밤 알림과 같은 기준). 나머지는 흐린 글자로 */
+export function rainLikely(wet: boolean, pop: number | null) {
+	return wet || (pop ?? 0) >= 60;
 }
 
 export function slotIcon(s: Slot, daily: Day[] | null | undefined) {

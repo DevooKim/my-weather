@@ -1,5 +1,5 @@
 <script lang="ts">
-	// 날씨 모션 보기: 메뉴(설정) 위에 뜨는 화면. 날씨·시간대별 배경 모션을 한눈에 본다.
+	// 날씨 모션 보기: 설정 위에 뜨는 화면. 날씨·시간대별 배경 모션을 한눈에 본다.
 	import { app } from '$lib/app.svelte';
 	import { MOTION_DEMOS } from '$lib/motion-demo';
 	import { onMount } from 'svelte';
@@ -9,7 +9,7 @@
 	let { onclose }: { onclose: () => void } = $props();
 	onMount(() => document.querySelector<HTMLElement>('.motion h1')?.focus());
 
-	// 카드를 누르면 그 장면을 첫 화면 배경에 씌우고 메뉴까지 닫는다(실제 화면에서 보기)
+	// 카드를 누르면 그 장면을 첫 화면 배경에 씌우고 설정까지 닫는다(실제 화면에서 보기)
 	function apply(d: (typeof MOTION_DEMOS)[number]) {
 		app.demo = d;
 		if (history.state?.motion) history.go(-2);

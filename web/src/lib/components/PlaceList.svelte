@@ -39,6 +39,9 @@
 		};
 	});
 
+	// 지금 보는 곳은 위에 따로 나온다
+	const recent = $derived(app.recent.filter((r) => !samePlace(r, app.place)).slice(0, 5));
+
 	const resultPlace = (r: SearchResult): Place => ({ name: r.name, full: r.full, region: r.code, nx: r.nx, ny: r.ny });
 
 	function locate() {
@@ -133,7 +136,10 @@
 			autocapitalize="off"
 			spellcheck="false"
 			onkeydown={(e) => {
-				if (e.key === 'Enter' && !e.isComposing && results?.length) onpick(resultPlace(results[0]));
+				if (e.key !== 'Enter' || e.isComposing || !results?.length) return;
+				// 폰의 '검색' 키: 키보드만 내려 결과를 보여 준다. 맨 위 결과로 바로 가 버리면 고를 수가 없다
+				if (variant === 'sheet' && results.length > 1) input?.blur();
+				else onpick(resultPlace(results[0]));
 			}}
 		/>
 	</label>
@@ -184,7 +190,7 @@
 			<div class="note"><span>위치를 알아내지 못했어요. 잠시 뒤 다시 시도하거나 검색창에서 찾아보세요.</span></div>
 		{/if}
 
-		{#if variant === 'aside' && app.place && !app.isFav(app.place)}
+		{#if app.place && !app.isFav(app.place)}
 			{@const cur = app.place}
 			<div class="cap">지금 보는 곳</div>
 			<ul class="favs" role="list">
@@ -197,9 +203,9 @@
 					admin={false}
 					shift={0}
 					dragging={false}
-					card={true}
+					card={variant === 'aside'}
 					starred={false}
-					onpick={() => {}}
+					onpick={() => onpick(cur)}
 					onstar={() => app.toggleStar(cur)}
 					onbell={() => {}}
 					ondrag={() => {}}
@@ -230,9 +236,9 @@
 			</ul>
 		{/if}
 
-		{#if app.recent.length}
+		{#if recent.length}
 			<div class="cap">최근 본 곳</div>
-			{#each app.recent.slice(0, 5) as r (r.region ?? `${r.nx},${r.ny},${r.name}`)}
+			{#each recent as r (r.region ?? `${r.nx},${r.ny},${r.name}`)}
 				<div class="row">
 					<button type="button" class="name" onclick={() => onpick(r)}>{r.region ? shortFull(r.full, r.name) : r.name}</button>
 					<button
@@ -278,6 +284,19 @@
 		background: var(--surface);
 		flex: none;
 	}
+	/* 폰 시트: 결과를 내려도 검색창이 손잡이 밑에 남는다 */
+	.sheet .search {
+		position: sticky;
+		top: 32px;
+		z-index: 2;
+		box-shadow: 0 0 0 6px var(--surface);
+	}
+	/* 태블릿은 시트가 가운데 창이고 손잡이가 없다. 시트 위 여백(16px)까지 올라가 테두리(6px)만 남긴다 */
+	@media (min-width: 720px) {
+		.sheet .search {
+			top: -10px;
+		}
+	}
 	.search:focus-within {
 		border: 2px solid var(--accent);
 		padding: 0 11px;
@@ -310,9 +329,10 @@
 		cursor: pointer;
 	}
 	.cap {
-		font-size: 12px;
+		font-size: 13px;
+		font-weight: 600;
 		color: var(--text-3);
-		padding: 6px 4px 0;
+		padding: 8px 4px 0;
 	}
 	.favs {
 		list-style: none;
