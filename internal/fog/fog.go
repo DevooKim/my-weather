@@ -153,7 +153,8 @@ func (c *Client) fetch(ctx context.Context) ([]obs, error) {
 	return parse(io.LimitReader(res.Body, 2<<20))
 }
 
-// parse는 "YYMMDDHHMI STN LON LAT S VIS1 VIS10 WW1 WW15" 줄들을 읽는다. #로 시작하는 줄은 머리말.
+// parse는 "YYMMDDHHMI, STN, LON, LAT, S, VIS1, VIS10, WW1, WW15" 줄들을 읽는다. #로 시작하는 줄은 머리말.
+// 같은 요청(disp=0)에 쉼표 없이 공백으로만 나눠 주던 때도 있어서 둘 다 받는다.
 func parse(r io.Reader) ([]obs, error) {
 	var out []obs
 	sc := bufio.NewScanner(r)
@@ -165,7 +166,7 @@ func parse(r io.Reader) ([]obs, error) {
 			}
 			continue
 		}
-		f := strings.Fields(line)
+		f := strings.Fields(strings.ReplaceAll(line, ",", " "))
 		if len(f) < 9 {
 			continue
 		}

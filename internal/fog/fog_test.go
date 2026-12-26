@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,6 +71,20 @@ func TestGet(t *testing.T) {
 	now = now.Add(40 * time.Minute)
 	if n := c.Get(context.Background(), 37.584, 126.970); n != nil {
 		t.Fatalf("stale %+v", n)
+	}
+}
+
+// 쉼표로 나눈 행. 행 사이에 기상청 서버의 오류 문구가 섞여 와도 건너뛴다.
+func TestParseCommas(t *testing.T) {
+	got, err := parse(strings.NewReader(`#START7777
+# YYMMDDHHMI, STN, LON, LAT, S, VIS1, VIS10, WW1, WW15
+[ VISM ] File not opened (/DATA/SFC/VISDB/202612/26/SFC_VISDB_VISM+vLV1_K+2026122610.bin,r) : No such file or directory
+202612261002, 45, 128.11805725, 34.91888809, 1, 640, -999, 30, -999
+#7777END
+`))
+	want := obs{at: time.Date(2026, 12, 26, 10, 2, 0, 0, kst.Loc), stn: 45, lat: 34.91888809, lon: 128.11805725, vis: 640, ww: 30}
+	if err != nil || len(got) != 1 || got[0] != want {
+		t.Fatalf("%+v %v", got, err)
 	}
 }
 
