@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -242,15 +243,22 @@ func TestTimelineEnrichmentSharesTimeout(t *testing.T) {
 	}
 	e.col.WaitBackground()
 
-	started := make(chan struct{}, 2)
-	stall := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		started <- struct{}{}
-		<-r.Context().Done()
-	})
-	airUp := httptest.NewServer(stall)
+	var airAsked, fogAsked atomic.Int32
+	over := make(chan struct{})
+	stall := func(asked *atomic.Int32) http.Handler {
+		return http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			asked.Add(1)
+			select {
+			case <-r.Context().Done():
+			case <-over:
+			}
+		})
+	}
+	airUp := httptest.NewServer(stall(&airAsked))
 	defer airUp.Close()
-	fogUp := httptest.NewServer(stall)
+	fogUp := httptest.NewServer(stall(&fogAsked))
 	defer fogUp.Close()
+	defer close(over) // 안개는 응답이 나간 뒤에도 계속 받으므로, 서버를 닫기 전에 놓아준다
 	log := slog.New(slog.NewTextHandler(e.logs, nil))
 	e.h = New(Options{
 		DB: e.db, Regions: regions, Log: log, Now: func() time.Time { return e.now },
@@ -262,8 +270,8 @@ func TestTimelineEnrichmentSharesTimeout(t *testing.T) {
 	w := e.get("/api/timeline?nx=60&ny=127", "203.0.113.9")
 	elapsed := time.Since(start)
 	t.Logf("timeline with two stalled enrichments: %v", elapsed.Round(time.Millisecond))
-	if w.Code != http.StatusOK || len(started) != 2 {
-		t.Fatalf("status %d, upstream requests %d", w.Code, len(started))
+	if w.Code != http.StatusOK || airAsked.Load() == 0 || fogAsked.Load() == 0 {
+		t.Fatalf("status %d, upstream requests: air %d, fog %d", w.Code, airAsked.Load(), fogAsked.Load())
 	}
 	m := decode(t, w)
 	if m["complete"] != true || m["air"] != nil || m["fog"] != nil {

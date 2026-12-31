@@ -37,6 +37,11 @@ const (
 	maxAge = 40 * time.Minute
 )
 
+// patience는 답을 기다리는 시간이다. API허브는 보통 1초 안에 답하지만 스무 번에 한 번쯤은
+// 접속만 받고 끝내 답하지 않는다(2026-12-31에 41번 물어 39번은 0.9초 안, 2번은 20초 넘게 무응답).
+// 그래서 짧게 끊고 새로 묻는다.
+var patience = []time.Duration{1200 * time.Millisecond, 3 * time.Second, 10 * time.Second}
+
 // Now는 응답에 넣는 지금 안개 정보다.
 type Now struct {
 	Station int       `json:"station"`
@@ -56,16 +61,18 @@ type obs struct {
 
 // Client는 전국 시정 표를 받고 기억한다.
 type Client struct {
-	base string
-	key  string
-	hc   *http.Client
-	log  *slog.Logger
-	now  func() time.Time
+	base     string
+	key      string
+	hc       *http.Client
+	log      *slog.Logger
+	now      func() time.Time
+	patience []time.Duration
 
 	mu      sync.Mutex
 	table   []obs
 	fetched time.Time
 	failed  time.Time
+	loading chan struct{} // 받는 동안만 있고, 다 받으면 닫힌다
 }
 
 // New는 Client를 만든다. key가 비면 nil(안개 정보 없음).
@@ -79,7 +86,7 @@ func New(base, key string, log *slog.Logger) *Client {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Client{base: base, key: key, log: log, now: kst.Now, hc: &http.Client{Timeout: 10 * time.Second}}
+	return &Client{base: base, key: key, log: log, now: kst.Now, hc: &http.Client{}, patience: patience}
 }
 
 // Get은 위경도 근처의 지금 안개 정보다. 근처 관측소가 없거나 자료를 못 받으면 nil.
@@ -111,25 +118,51 @@ func (c *Client) Get(ctx context.Context, lat, lon float64) *Now {
 	return n
 }
 
+// tableNow는 기억해 둔 표다. 오래됐으면 새로 받는데, ctx가 끝나면 더 기다리지 않고 있던 표를 준다.
 func (c *Client) tableNow(ctx context.Context) []obs {
 	now := c.now()
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	if now.Sub(c.fetched) < refresh || now.Sub(c.failed) < 2*time.Minute {
-		t := c.table
-		c.mu.Unlock()
-		return t
+		return c.table
 	}
+	if c.loading == nil {
+		c.loading = make(chan struct{})
+		go c.load(now)
+	}
+	done := c.loading
 	c.mu.Unlock()
-	t, err := c.fetch(ctx)
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+	c.mu.Lock()
+	return c.table
+}
+
+// load는 표를 새로 받는다. 기다리던 요청이 먼저 끝나도 계속 받아서 다음 요청이 쓰게 한다.
+func (c *Client) load(now time.Time) {
+	var t []obs
+	var err error
+	for _, limit := range c.patience {
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
+		t, err = c.fetch(ctx)
+		silent := ctx.Err() != nil
+		cancel()
+		if err == nil || !silent {
+			break // 답이 없을 때만 다시 묻는다. 거절은 다시 물어도 같다
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err != nil {
 		c.failed = now
 		c.log.Warn("fog: fetch", "err", err)
-		return c.table
+	} else {
+		c.table, c.fetched = t, now
 	}
-	c.table, c.fetched = t, now
-	return t
+	close(c.loading)
+	c.loading = nil
 }
 
 func (c *Client) fetch(ctx context.Context) ([]obs, error) {
